@@ -138,6 +138,7 @@ export default {
     editbulk: "Chỉnh sửa hàng loạt",
     delbulk: "Xóa hàng loạt",
     resetTraffic: "Đặt lại toàn bộ lưu lượng",
+    resetSubToken: "Đặt lại token đăng ký",
     new: "Mới",
     edit: "Chỉnh sửa",
     del: "Xóa",
@@ -252,6 +253,8 @@ export default {
     clashUdp: "Bật UDP theo mặc định",
   },
   client: {
+    confirmResetSubToken: "Đặt lại token đăng ký của người dùng này? Các liên kết đăng ký hiện tại sẽ ngừng hoạt động ngay lập tức.",
+    subscriptionUnavailable: "Không thể lấy liên kết đăng ký.",
     name: "Tên",
     desc: "Mô tả",
     group: "Nhóm",

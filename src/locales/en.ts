@@ -138,6 +138,7 @@ export default {
     editbulk: "Edit Bulk",
     delbulk: "Delete Bulk",
     resetTraffic: "Reset All Traffic",
+    resetSubToken: "Reset Subscription Token",
     new: "New",
     edit: "Edit",
     del: "Delete",
@@ -252,6 +253,8 @@ export default {
     clashUdp: "Enable UDP by default",
   },
   client: {
+    confirmResetSubToken: "Reset this client's subscription token? Existing subscription links will stop working immediately.",
+    subscriptionUnavailable: "Subscription links are unavailable.",
     name: "Name",
     desc: "Description",
     group: "Group",

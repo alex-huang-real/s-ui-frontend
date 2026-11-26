@@ -6,6 +6,12 @@ export interface Link {
   uri: string
 }
 
+export interface ClientSubscription {
+  name: string
+  readonly subToken: string
+  links?: Link[]
+}
+
 export interface Client {
   id?: number
 	enable: boolean

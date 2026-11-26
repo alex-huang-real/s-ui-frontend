@@ -4,6 +4,7 @@ import { push } from 'notivue'
 import { i18n } from '@/locales'
 import { Inbound } from '@/types/inbounds'
 import { Client } from '@/types/clients'
+import type { ClientSubscription } from '@/types/clients'
 import { Outbound } from '@/types/outbounds'
 import { Srv } from '@/types/services'
 import { Endpoint } from '@/types/endpoints'
@@ -131,6 +132,14 @@ const Data = defineStore('Data', {
         return <Client>msg.obj.clients[0]??{}
       }
       return <Client>{}
+    },
+    async loadClientSubscription(id: number): Promise<ClientSubscription | null> {
+      const msg = await HttpUtils.get<ClientSubscription>('api/clientSubscription', { id })
+      return msg.success ? msg.obj : null
+    },
+    async resetSubToken(id: number): Promise<string | null> {
+      const msg = await HttpUtils.post<{ subToken: string }>('api/resetSubToken', { id })
+      return msg.success ? (msg.obj?.subToken || null) : null
     },
     async save (object: string, action: string, data: unknown, initUsers?: number[]): Promise<boolean> {
       const postData = {

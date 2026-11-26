@@ -138,6 +138,7 @@ export default {
     editbulk: "Редактировать пакетно",
     delbulk: "Удалить пакетно",
     resetTraffic: "Сбросить весь трафик",
+    resetSubToken: "Сбросить токен подписки",
     new: "Новый",
     edit: "Редактировать",
     del: "Удалить",
@@ -252,6 +253,8 @@ export default {
     clashUdp: "Включить UDP по умолчанию",
   },
   client: {
+    confirmResetSubToken: "Сбросить токен подписки этого пользователя? Текущие ссылки на подписку сразу перестанут работать.",
+    subscriptionUnavailable: "Ссылки на подписку недоступны.",
     name: "Имя",
     desc: "Описание",
     group: "Группа",

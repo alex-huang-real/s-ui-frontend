@@ -6,7 +6,7 @@
     <v-card
       id="qrcode-modal"
       class="rounded-lg"
-      :loading="loading"
+      :loading="loading || resetting"
     >
       <v-card-title>
         <v-row>
@@ -23,14 +23,14 @@
       </v-card-title>
       <v-divider />
       <v-skeleton-loader
-        v-if="loading"
+        v-if="loading || resetting"
         class="mx-auto border"
         width="80%"
         type="text, image, divider, text, image"
       />
       <v-card-text
+        v-else
         style="overflow-y: auto; padding: 0"
-        :hidden="loading"
       >
         <v-tabs
           v-model="tab"
@@ -50,61 +50,38 @@
           style="margin-top: 10px;"
         >
           <v-window-item value="sub">
-            <v-row>
+            <div
+              v-if="client"
+              class="text-center mb-3"
+            >
+              <v-btn
+                color="warning"
+                variant="tonal"
+                @click="resetToken"
+              >
+                {{ $t('actions.resetSubToken') }}
+              </v-btn>
+            </div>
+            <v-alert
+              v-if="!subscriptionLinks.length"
+              type="warning"
+              variant="tonal"
+              class="ma-3"
+            >
+              {{ $t('client.subscriptionUnavailable') }}
+            </v-alert>
+            <v-row
+              v-for="link in subscriptionLinks"
+              :key="link.title"
+            >
               <v-col style="text-align: center;">
-                <v-chip>{{ $t('setting.sub') }}</v-chip><br>
+                <v-chip>{{ link.title }}</v-chip><br>
                 <QrcodeVue
-                  :value="clientSub"
+                  :value="link.url"
                   :size="size"
                   :margin="1"
-                  style="border-radius: 1rem; cursor: copy;"
-                  @click="copyToClipboard(clientSub)"
-                />
-              </v-col>
-            </v-row>
-            <v-row>
-              <v-col style="text-align: center;">
-                <v-chip>{{ $t('setting.jsonSub') }}</v-chip><br>
-                <QrcodeVue
-                  :value="clientSub + '?format=json'"
-                  :size="size"
-                  :margin="1"
-                  style="border-radius: 1rem; cursor: copy;"
-                  @click="copyToClipboard(clientSub + '?format=json')"
-                />
-              </v-col>
-            </v-row>
-            <v-row>
-              <v-col style="text-align: center;">
-                <v-chip>{{ $t('setting.clashSub') }}</v-chip><br>
-                <QrcodeVue
-                  :value="clientSub + '?format=clash'"
-                  :size="size"
-                  :margin="1"
-                  style="border-radius: 1rem; cursor: copy;"
-                  @click="copyToClipboard(clientSub + '?format=clash')"
-                />
-              </v-col>
-            </v-row>
-            <v-row>
-              <v-col style="text-align: center;">
-                <v-chip>SING-BOX (scan only)</v-chip><br>
-                <QrcodeVue
-                  :value="singbox"
-                  :size="size"
-                  :margin="1"
-                  style="border-radius: .8rem; cursor: not-allowed;"
-                />
-              </v-col>
-            </v-row>
-            <v-row>
-              <v-col style="text-align: center;">
-                <v-chip>HAPP (scan only)</v-chip><br>
-                <QrcodeVue
-                  :value="happ"
-                  :size="size"
-                  :margin="1"
-                  style="border-radius: .8rem; cursor: not-allowed;"
+                  :style="{ borderRadius: '1rem', cursor: link.copy ? 'copy' : 'default' }"
+                  @click="link.copy && copyToClipboard(link.url)"
                 />
               </v-col>
             </v-row>
@@ -138,7 +115,8 @@ import Data from '@/store/modules/data'
 import Clipboard from 'clipboard'
 import { i18n } from '@/locales'
 import { push } from 'notivue'
-import { Client } from '@/types/clients'
+import type { ClientSubscription } from '@/types/clients'
+import { subscriptionUrl } from '@/plugins/subscriptionUrl'
 
 export default {
   components: { QrcodeVue },
@@ -150,24 +128,36 @@ export default {
   data() {
     return {
       tab: "sub",
-      client: <Client>{},
+      client: null as ClientSubscription | null,
       loading: false,
+      resetting: false,
+      loadVersion: 0,
     }
   },
   computed: {
-    clientSub() {
-      return Data().subURI + this.client.name
+    visibleId() {
+      return this.visible ? this.id : null
     },
-    singbox() {
-      const url = Data().subURI + this.client.name + "?format=json"
-      return "sing-box://import-remote-profile?url=" +  encodeURIComponent(url) + "#" + this.client.name
-    },
-    // Happ takes the subscription URL as it is, unencoded, after happ://add/.
-    happ() {
-      return "happ://add/" + this.clientSub + "?format=happ"
+    subscriptionLinks() {
+      if (!this.client) return []
+      const { name, subToken } = this.client
+      const base = Data().subURI
+      const plain = subscriptionUrl(base, name, subToken)
+      const json = subscriptionUrl(base, name, subToken, 'json')
+      const clash = subscriptionUrl(base, name, subToken, 'clash')
+      const happ = subscriptionUrl(base, name, subToken, 'happ')
+      if (!plain || !json || !clash || !happ) return []
+      return [
+        { title: this.$t('setting.sub'), url: plain, copy: true },
+        { title: this.$t('setting.jsonSub'), url: json, copy: true },
+        { title: this.$t('setting.clashSub'), url: clash, copy: true },
+        { title: 'SING-BOX (scan only)', url: 'sing-box://import-remote-profile?url=' + encodeURIComponent(json) + '#' + encodeURIComponent(name), copy: false },
+        // Happ takes the full URL as-is after happ://add/.
+        { title: 'HAPP (scan only)', url: 'happ://add/' + happ, copy: false },
+      ]
     },
     clientLinks() {
-      return this.client.links?? []
+      return this.client?.links ?? []
     },
     size() {
       if (window.innerWidth > 380) return 300
@@ -176,19 +166,55 @@ export default {
     }
   },
   watch: {
-    visible(v) {
-      if (v) {
-        this.tab = "sub"
-        this.load()
-      }
+    visibleId: {
+      immediate: true,
+      handler() {
+        this.tab = 'sub'
+        void this.load()
+      },
     },
   },
   methods: {
     async load() {
-      this.loading = true
-      const newData = await Data().loadClients(this.$props.id)
-      this.client = newData
+      const version = ++this.loadVersion
+      this.client = null
       this.loading = false
+      const id = this.visibleId
+      if (id === null) return
+      this.loading = true
+      try {
+        const client = await Data().loadClientSubscription(id)
+        if (version === this.loadVersion) this.client = client
+      } finally {
+        if (version === this.loadVersion) this.loading = false
+      }
+    },
+    async resetToken() {
+      const id = this.visibleId
+      if (id === null || !this.client || this.resetting || !window.confirm(this.$t('client.confirmResetSubToken'))) return
+      const version = this.loadVersion
+      this.resetting = true
+      let subToken: string | null = null
+      try {
+        subToken = await Data().resetSubToken(id)
+      } catch {
+        push.error({ title: this.$t('failed') })
+      }
+      try {
+        if (this.visibleId === id) {
+          if (subToken && version !== this.loadVersion) {
+            await this.load()
+          } else {
+            // A failed response can arrive before the server commits the
+            // reset. Discard any read started before its outcome was known.
+            ++this.loadVersion
+            this.loading = false
+            if (this.client) this.client = { ...this.client, subToken: subToken ?? '' }
+          }
+        }
+      } finally {
+        this.resetting = false
+      }
     },
     copyToClipboard(txt:string) {
       const hiddenButton = document.createElement('button')

@@ -138,6 +138,7 @@ export default {
     editbulk: "ویرایش انبوه",
     delbulk: "حذف انبوه",
     resetTraffic: "ریست همه ترافیک‌ها",
+    resetSubToken: "بازنشانی توکن اشتراک",
     new: "جدید",
     edit: "ویرایش",
     del: "حذف",
@@ -252,6 +253,8 @@ export default {
     clashUdp: "فعال‌سازی پیش‌فرض UDP",
   },
   client: {
+    confirmResetSubToken: "آیا توکن اشتراک این کاربر بازنشانی شود؟ پیوندهای فعلی اشتراک بلافاصله از کار می‌افتند.",
+    subscriptionUnavailable: "پیوندهای اشتراک در دسترس نیستند.",
     name: "نام",
     desc: "شرح",
     group: "گروه",

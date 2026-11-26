@@ -138,6 +138,7 @@ export default {
     editbulk: "批次編輯",
     delbulk: "批次刪除",
     resetTraffic: "重置所有流量",
+    resetSubToken: "重設訂閱 Token",
     new: "新建",
     edit: "編輯",
     del: "刪除",
@@ -252,6 +253,8 @@ export default {
     clashUdp: "預設啟用 UDP",
   },
   client: {
+    confirmResetSubToken: "確定重設此使用者的訂閱 Token？現有訂閱連結將立即失效。",
+    subscriptionUnavailable: "目前無法取得訂閱連結。",
     name: "名稱",
     desc: "說明",
     group: "群組",
