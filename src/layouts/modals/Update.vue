@@ -32,32 +32,41 @@
           >
             v{{ update.current }}
           </v-chip>
-          <v-icon
-            :icon="$vuetify.locale.isRtl ? 'mdi-arrow-left' : 'mdi-arrow-right'"
-            class="mx-2"
-          />
-          <v-chip
-            density="compact"
-            color="info"
-            variant="flat"
-          >
-            v{{ update.latest }}
-          </v-chip>
-          <a
-            :href="update.url"
-            target="_blank"
-            rel="noopener"
-            class="ms-4"
-          >{{ $t('update.notes') }}</a>
+          <template v-if="hasUpdate">
+            <v-icon
+              :icon="$vuetify.locale.isRtl ? 'mdi-arrow-left' : 'mdi-arrow-right'"
+              class="mx-2"
+            />
+            <v-chip
+              density="compact"
+              color="info"
+              variant="flat"
+            >
+              v{{ update.latest }}
+            </v-chip>
+            <a
+              :href="update.url"
+              target="_blank"
+              rel="noopener"
+              class="ms-4"
+            >{{ $t('update.notes') }}</a>
+          </template>
         </p>
 
-        <template v-if="update.method == 'docker'">
+        <template v-if="!hasUpdate && state === 'idle'">
+          <v-alert
+            :type="updateStatus === 'current' ? 'info' : 'warning'"
+            variant="tonal"
+            :text="$t(`update.${updateStatus}`)"
+          />
+        </template>
+
+        <template v-else-if="update.method == 'docker'">
           <v-alert
             type="warning"
             variant="tonal"
             :text="$t('update.dockerHint')"
           />
-          <pre class="command">docker compose pull &amp;&amp; docker compose up -d</pre>
         </template>
 
         <template v-else-if="update.method == 'systemd'">
@@ -92,10 +101,9 @@
             variant="tonal"
             :text="$t('update.manualHint')"
           />
-          <pre class="command">s-ui update</pre>
         </template>
       </v-card-text>
-      <v-card-actions v-if="update?.method == 'systemd' && state == 'idle'">
+      <v-card-actions v-if="hasUpdate && update?.method == 'systemd' && state == 'idle'">
         <v-spacer />
         <v-btn
           color="primary"
@@ -122,6 +130,8 @@ import type { UpdateInfo } from '@/store/modules/data'
 const visible = defineModel<boolean>({ required: true })
 
 const update = computed(() => Data().update)
+const updateStatus = computed(() => update.value?.status ?? 'checkFailed')
+const hasUpdate = computed(() => updateStatus.value === 'available')
 const loading = ref(false)
 const state = ref<'idle' | 'restarting' | 'timeout'>('idle')
 
@@ -131,11 +141,13 @@ const restartTimeout = 5 * 60 * 1000
 let pollId: ReturnType<typeof setInterval> | null = null
 
 const upgrade = async () => {
-  if (!update.value || !confirm(i18n.global.t('update.confirm'))) return
+  const installed = update.value
+  if (!installed || !hasUpdate.value || installed.method !== 'systemd' || !confirm(i18n.global.t('update.confirm'))) return
   loading.value = true
   const msg = await HttpUtils.post('api/update', null)
   loading.value = false
-  if (msg.success) waitForRestart(update.value.current)
+  if (msg.success) waitForRestart(installed.current)
+  else await Data().checkUpdate()
 }
 
 // Polled with the bare client: while the panel is down every request fails,
@@ -170,15 +182,3 @@ const stopPolling = () => {
 
 onBeforeUnmount(stopPolling)
 </script>
-
-<style scoped>
-.command {
-  direction: ltr;
-  margin-top: 12px;
-  padding: 8px 12px;
-  border-radius: 4px;
-  background: rgba(var(--v-theme-on-surface), 0.08);
-  white-space: pre-wrap;
-  user-select: all;
-}
-</style>

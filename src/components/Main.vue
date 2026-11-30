@@ -252,7 +252,7 @@
                       v{{ tilesData.sys?.appVersion }}
                     </v-chip>
                     <v-chip
-                      v-if="Data().update"
+                      v-if="Data().update?.status === 'available'"
                       v-tooltip:top="$t('update.hint', { current: Data().update?.current })"
                       density="compact"
                       color="info"

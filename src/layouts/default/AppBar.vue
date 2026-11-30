@@ -28,7 +28,7 @@
       {{ $t('setting.maintenance') }}
     </v-chip>
     <v-chip
-      v-if="update"
+      v-if="update?.status === 'available'"
       v-tooltip="$t('update.hint', { current: update.current })"
       color="info"
       variant="flat"
@@ -39,6 +39,14 @@
     >
       {{ $t('update.available', { version: update.latest }) }}
     </v-chip>
+    <v-btn
+      v-else-if="update"
+      v-tooltip="$t('update.title')"
+      :aria-label="$t('update.title')"
+      icon="mdi-update"
+      variant="text"
+      @click="Data().updateVisible = true"
+    />
     <v-btn
       v-tooltip="$t('donate')"
       :aria-label="$t('donate')"
