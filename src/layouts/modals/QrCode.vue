@@ -154,6 +154,7 @@ export default {
         { title: 'SING-BOX (scan only)', url: 'sing-box://import-remote-profile?url=' + encodeURIComponent(json) + '#' + encodeURIComponent(name), copy: false },
         // Happ takes the full URL as-is after happ://add/.
         { title: 'HAPP (scan only)', url: 'happ://add/' + happ, copy: false },
+        { title: 'GHOSTLANE (scan only)', url: 'ghostlane://add/' + plain, copy: false },
       ]
     },
     clientLinks() {
