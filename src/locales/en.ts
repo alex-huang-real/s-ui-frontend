@@ -55,6 +55,7 @@ export default {
     system: "System",
   },
   pages: {
+    nodes: "Remote nodes",
     login: "Login",
     home: "Home",
     inbounds: "Inbounds",

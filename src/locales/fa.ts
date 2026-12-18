@@ -55,6 +55,7 @@ export default {
     system: "سیستم",
   },
   pages: {
+    nodes: "Remote nodes",
     login: "ورود",
     home: "خانه",
     inbounds: "ورودی‌ها",

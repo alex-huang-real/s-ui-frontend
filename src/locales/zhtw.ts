@@ -55,6 +55,7 @@ export default {
     system: "跟隨系統",
   },
   pages: {
+    nodes: "\u9060\u7aef\u7bc0\u9ede",
     login: "登入",
     home: "首頁",
     inbounds: "入站管理",

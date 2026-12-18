@@ -26,6 +26,11 @@ const routes = [
         component: () => import('@/views/Inbounds.vue'),
       },
       {
+        path: '/nodes',
+        name: 'pages.nodes',
+        component: () => import('@/views/Nodes.vue'),
+      },
+      {
         path: '/clients',
         name: 'pages.clients',
         component: () => import('@/views/Clients.vue'),
