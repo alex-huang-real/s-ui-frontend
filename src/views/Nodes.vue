@@ -63,7 +63,7 @@
           <v-col><v-text-field v-model.number="draft.RealityPort" type="number" label="Reality TCP" /></v-col>
           <v-col><v-text-field v-model.number="draft.HYPort" type="number" label="Hysteria2 UDP" /></v-col>
         </v-row>
-        <v-autocomplete v-for="key in protocols" :key="key" v-model="draft[key]" :items="clients" item-title="name" item-value="id" multiple chips closable-chips :label="(key==='HYClients'?'Hysteria2':'Reality')+t(' 授权用户',' clients')" />
+        <p class="text-caption">{{ t('协议授权请前往「用户管理」编辑用户。','Manage protocol access in the client editor.') }}</p>
         <v-switch v-model="draft.Enabled" color="primary" :label="t('启用节点','Enable node')" hide-details />
         <p class="text-caption">{{ t('停用后立即隐藏订阅链接。Agent 确认停用前，已下载的链接仍可能可用。','Disabling hides links immediately. Existing links can still work until the agent confirms the change.') }}</p>
         <v-card-actions>
@@ -91,8 +91,8 @@ import HttpUtils from '@/plugins/httputil'
 import { locale } from '@/locales'
 
 const t=(zh:string,en:string)=>locale.startsWith('zh')?zh:en
-const protocols=['RealityClients','HYClients'] as const
-interface Spec { Name:string; Host:string; SNI:string; RealityPort:number; HYPort:number; Enabled:boolean; RealityClients:number[]; HYClients:number[] }
+interface NodeSettings { Name:string; Host:string; SNI:string; RealityPort:number; HYPort:number; Enabled:boolean }
+interface Spec extends NodeSettings { RealityClients:number[]; HYClients:number[] }
 type Health={Running:boolean;StatsOK:boolean;CertError:boolean;ProbeMS:number;Expires:number}
 type Traffic={Up:number;Down:number}
 function sum(n:Row,key:keyof Traffic){return Object.values(n.Usage).reduce((a,v)=>a+v[key],0)}
@@ -102,7 +102,7 @@ function bytes(value:number){
 }
 interface Row { Health:Health|null;Usage:Record<string,Traffic>; ID:number; Generation:number; Spec:Spec; Seen:number; Failure:string; Ready:boolean; Applied:string; Desired:string }
 type Client={id:number;name:string}
-const blank=():Spec=>({Name:'',Host:'',SNI:'www.microsoft.com',RealityPort:47867,HYPort:443,Enabled:true,RealityClients:[],HYClients:[]})
+const blank=():NodeSettings=>({Name:'',Host:'',SNI:'www.microsoft.com',RealityPort:47867,HYPort:443,Enabled:true})
 const nodes=ref<Row[]>([]), clients=ref<Client[]>([]), draft=ref(blank()), current=ref<Row>()
 const busy=ref(false), loading=ref(false),editing=ref(false),error=ref(''),token=ref('')
 const endpoint=new URL('agent/sync',document.baseURI).href
@@ -126,8 +126,11 @@ async function load(){
 function edit(n?:Row){
   error.value=''
   current.value=n
-  draft.value=n?JSON.parse(JSON.stringify(n.Spec)):blank()
-  for(const key of protocols)draft.value[key]=(draft.value[key]??[]).filter(id=>clients.value.some(c=>c.id===id))
+  draft.value=blank()
+  if(n){
+    const {Name,Host,SNI,RealityPort,HYPort,Enabled}=n.Spec
+    draft.value={Name,Host,SNI,RealityPort,HYPort,Enabled}
+  }
   editing.value=true
 }
 function confirmAction(n:Row,action:'rotate'|'delete'){

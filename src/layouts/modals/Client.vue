@@ -276,6 +276,35 @@
                   </v-select>
                 </v-col>
               </v-row>
+              <v-alert v-if="grantError" class="mt-4" type="error" variant="tonal">
+                {{ zh ? '授权信息加载失败，请重新打开用户编辑窗口。' : 'Could not load access. Reopen the client editor.' }}
+              </v-alert>
+              <section v-else-if="grants.length" class="mt-5">
+                <h4 class="text-subtitle-1 font-weight-medium">{{ zh ? '远程节点授权' : 'Remote node access' }}</h4>
+                <v-table density="compact">
+                  <thead><tr>
+                    <th>{{ zh ? '节点' : 'Node' }}</th>
+                    <th class="text-center">Reality</th>
+                    <th class="text-center">Hysteria2</th>
+                  </tr></thead>
+                  <tbody>
+                    <tr v-for="row in grants" :key="row.id">
+                      <td>{{ row.name }}
+                        <v-chip v-if="!row.enabled" size="x-small">{{ zh ? '已停用' : 'Disabled' }}</v-chip>
+                      </td>
+                      <td v-for="protocol in grantProtocols" :key="protocol">
+                        <div class="d-flex justify-center">
+                          <v-checkbox-btn v-model="row[protocol]" class="flex-grow-0"
+                            :aria-label="row.name + ' ' + (protocol === 'hy2' ? 'Hysteria2' : 'Reality')" />
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </v-table>
+                <p class="text-caption text-medium-emphasis mt-1">
+                  {{ zh ? '保存后由节点同步，新增授权在确认后加入原订阅。' : 'New access appears in the existing subscription after node confirmation.' }}
+                </p>
+              </section>
             </v-window-item>
             <v-window-item value="t2">
               <v-row>
@@ -423,6 +452,7 @@
           color="primary"
           variant="tonal"
           :loading="loading"
+          :disabled="loading || grantError"
           @click="saveChanges"
         >
           {{ $t('actions.save') }}
@@ -437,6 +467,8 @@ import { createClient, randomConfigs, updateConfigs, Link, shuffleConfigs } from
 import DatePick from '@/components/DateTime.vue'
 import { HumanReadable } from '@/plugins/utils'
 import Data from '@/store/modules/data'
+import HttpUtils from '@/plugins/httputil'
+import { grantsFor, changedGrants, type AssignmentNode, type GrantRow } from '@/types/remoteAccess'
 import { locale } from '@/locales'
 import type { PropType } from 'vue'
 
@@ -461,6 +493,12 @@ export default {
   emits: ['close'],
   data() {
     return {
+      zh: locale.startsWith('zh'),
+      grants: [] as GrantRow[],
+      grantProtocols: ['reality', 'hy2'] as const,
+      grantError: false,
+      loadSeq: 0,
+      beforeEdit: '',
       client: createClient(),
       title: "add",
       loading: false,
@@ -532,32 +570,54 @@ export default {
     },
   },
   methods: {
+    formSnapshot() {
+      return JSON.stringify([this.client, this.clientConfig, this.extLinks, this.subLinks])
+    },
     async updateData(id: number) {
-      if (id > 0) {
-        this.loading = true
-        const newData = await Data().loadClients(id)
-        this.client = createClient(newData)
-        this.title = "edit"
-        this.clientConfig = <ClientConfig>this.client.config
-        this.loading = false
-      }
-      else {
-        this.client = createClient()
-        this.title = "add"
-        this.clientConfig = randomConfigs('client')
-      }
-      this.links = this.client.links?.filter(l => l.type == 'local')?? []
-      this.extLinks = this.client.links?.filter(l => l.type == 'external')?? []
-      this.subLinks = this.client.links?.filter(l => l.type == 'sub')?? []
+      const seq = ++this.loadSeq
+      this.loading = true
+      this.grantError = false
+      this.grants = []
       this.tab = "t1"
-      this.loading = false
+      try {
+        const [user, result] = await Promise.all([
+          id > 0 ? Data().loadClients(id) : Promise.resolve(createClient()),
+          HttpUtils.get<{nodes: AssignmentNode[]}>('api/nodes')
+        ])
+        if (seq !== this.loadSeq || id !== this.id || !this.visible) return
+        if (!result.success || !Array.isArray(result.obj?.nodes) || (id > 0 && user.id !== id)) {
+          this.grantError = true
+          return
+        }
+        this.client = createClient(user)
+        this.title = id > 0 ? "edit" : "add"
+        this.clientConfig = id > 0 ? <ClientConfig>this.client.config : randomConfigs('client')
+        this.links = this.client.links?.filter(l => l.type === 'local') ?? []
+        this.extLinks = this.client.links?.filter(l => l.type === 'external') ?? []
+        this.subLinks = this.client.links?.filter(l => l.type === 'sub') ?? []
+        this.grants = grantsFor(result.obj.nodes, id)
+        this.beforeEdit = this.formSnapshot()
+      } catch {
+        if (seq === this.loadSeq) this.grantError = true
+      } finally {
+        if (seq === this.loadSeq) this.loading = false
+      }
     },
     closeModal() {
-      this.updateData(0) // reset
+      this.loadSeq++
+      this.grants = []
       this.$emit('close')
     },
     async saveChanges() {
-      if (!this.$props.visible) return
+      if (!this.visible || this.loading || this.grantError || (this.id > 0 && this.client.id !== this.id)) return
+      const remoteAccess = changedGrants(this.grants)
+      if (this.id > 0 && remoteAccess.length && this.beforeEdit === this.formSnapshot()) {
+        this.loading = true
+        try {
+          if (await Data().save('clients', 'edit', {id:this.id, remoteOnly:true, remoteAccess})) this.closeModal()
+        } finally { this.loading = false }
+        return
+      }
       // check duplicate name
       const isDuplicateName = Data().checkClientName(this.$props.id, this.client.name)
       if (isDuplicateName) return
@@ -571,7 +631,7 @@ export default {
       this.client.links = [
                         ...this.extLinks.filter(l => l.uri != ''),
                         ...this.subLinks.filter(l => l.uri != '')]
-      const success = await Data().save("clients", this.$props.id == 0 ? "new" : "edit", this.client)
+      const success = await Data().save("clients", this.$props.id == 0 ? "new" : "edit", { ...this.client, remoteAccess })
       if (success) this.closeModal()
       this.loading = false
     },
