@@ -663,7 +663,7 @@ export default {
     async saveChanges() {
       if (!this.visible || this.loading || this.grantError || (this.id > 0 && this.client.id !== this.id)) return
       const remoteAccess = changedGrants(this.effectiveGrants)
-      if (!this.catalog && this.id > 0 && remoteAccess.length && this.beforeEdit === this.formSnapshot()) {
+      if (!this.catalog && !this.usageResetRequested && this.id > 0 && remoteAccess.length && this.beforeEdit === this.formSnapshot()) {
         this.loading = true
         try {
           if (await Data().save('clients', 'edit', {id:this.id, remoteOnly:true, remoteAccess})) this.closeModal()
@@ -683,7 +683,7 @@ export default {
       this.client.links = [
                         ...this.extLinks.filter(l => l.uri != ''),
                         ...this.subLinks.filter(l => l.uri != '')]
-      const success = await Data().save("clients", this.$props.id == 0 ? "new" : "edit", { ...this.client, ...(this.catalog ? { grantKeys: this.grantKeys, grantVersion: this.catalog.Version, resetUsage: this.usageResetRequested } : { remoteAccess }) })
+      const success = await Data().save("clients", this.$props.id == 0 ? "new" : "edit", { ...this.client, resetUsage: this.usageResetRequested, ...(this.catalog ? { grantKeys: this.grantKeys, grantVersion: this.catalog.Version } : { remoteAccess }) })
       if (success) this.closeModal()
       this.loading = false
     },
