@@ -280,10 +280,10 @@
                 {{ zh ? '授权信息加载失败，请重新打开用户编辑窗口。' : 'Could not load access. Reopen the client editor.' }}
               </v-alert>
               <section v-else-if="grants.length" class="mt-5">
-                <h4 class="text-subtitle-1 font-weight-medium">{{ zh ? '远程节点授权' : 'Remote node access' }}</h4>
+                <h4 class="text-subtitle-1 font-weight-medium">{{ zh ? '远程服务器授权' : 'Remote node access' }}</h4>
                 <v-table density="compact">
                   <thead><tr>
-                    <th>{{ zh ? '节点' : 'Node' }}</th>
+                    <th>{{ zh ? '服务器' : 'Node' }}</th>
                     <th class="text-center">Reality</th>
                     <th class="text-center">Hysteria2</th>
                   </tr></thead>
@@ -302,7 +302,7 @@
                   </tbody>
                 </v-table>
                 <p class="text-caption text-medium-emphasis mt-1">
-                  {{ zh ? '保存后由节点同步，新增授权在确认后加入原订阅。' : 'New access appears in the existing subscription after node confirmation.' }}
+                  {{ zh ? '保存后由远程服务器同步，新增授权在确认后加入原订阅。' : 'New access appears in the existing subscription after node confirmation.' }}
                 </p>
               </section>
             </v-window-item>

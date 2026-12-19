@@ -30,8 +30,8 @@
             {{ t('Clash 接管 Proxy、Failover、Auto 三组，按顺序选择可用节点。sing-box 默认选择延迟较低的节点。已有客户端可能记住手选项。','Clash manages Proxy, Failover and Auto. Failover uses the first healthy candidate. sing-box prefers lower latency. Clients may remember manual selections.') }}
           </v-alert>
           <v-select v-model="draft.RemoteFirst" :label="t('Clash 主备顺序','Clash priority')"
-            :items="[{title:t('本地及外部链接 → 远程节点','Local and external → remote'),value:false},
-                     {title:t('远程节点 → 本地及外部链接','Remote → local and external'),value:true}]" />
+            :items="[{title:t('本地及外部链接 → 远程服务器','Local and external → remote'),value:false},
+                     {title:t('远程服务器 → 本地及外部链接','Remote → local and external'),value:true}]" />
           <v-text-field v-model.trim="draft.URL" :label="t('客户端探测地址（HTTPS）','Client probe URL (HTTPS)')" />
           <v-row density="compact">
             <v-col cols="12" sm="6">

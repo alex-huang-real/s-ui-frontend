@@ -8,15 +8,15 @@
       </div>
       <v-spacer />
       <v-btn variant="text" icon="mdi-refresh" size="small" :aria-label="t('刷新','Refresh')" :loading="loading" @click="load" />
-      <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="edit()">{{ t('注册节点','Register node') }}</v-btn>
+      <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="edit()">{{ t('注册服务器','Register node') }}</v-btn>
     </header>
     <SubscriptionPolicy />
     <v-alert v-if="error && !editing" type="error" class="mb-4">{{ error }}</v-alert>
     <v-progress-linear v-if="loading && !nodes.length" indeterminate color="primary" />
     <v-card v-else-if="!nodes.length && !error" flat class="node empty">
       <v-icon size="42" color="primary">mdi-server-network-outline</v-icon>
-      <h3>{{ t('还没有远程节点','No remote nodes') }}</h3>
-      <p class="muted">{{ t('注册节点后，在远程服务器上连接 Agent。','Register a node and connect its agent.') }}</p>
+      <h3>{{ t('还没有远程服务器','No remote nodes') }}</h3>
+      <p class="muted">{{ t('注册后，在远程服务器上连接 Agent。','Register a node and connect its agent.') }}</p>
     </v-card>
     <v-card v-for="n in nodes" :key="n.ID" flat class="node">
       <header class="identity">
@@ -39,12 +39,12 @@
           <v-list density="compact">
             <v-list-item prepend-icon="mdi-key-outline" :disabled="busy" @click="confirmAction(n,'rotate')" :title="t('轮换令牌','Rotate token')" />
             <v-list-item prepend-icon="mdi-delete-outline" base-color="error" :disabled="busy || n.Spec.Enabled || !n.Ready"
-              :title="t('删除节点','Delete node')" :subtitle="n.Spec.Enabled || !n.Ready ? t('请先停用并等待同步','Disable and wait for sync') : undefined"
+              :title="t('移除服务器','Delete node')" :subtitle="n.Spec.Enabled || !n.Ready ? t('请先停用并等待同步','Disable and wait for sync') : undefined"
               @click="confirmAction(n,'delete')" />
           </v-list>
         </v-menu>
       </header>
-      <div v-if="n.Health && !online(n)" class="stale">{{ t('节点离线，以下为最后上报的数据','Offline · showing last reported values') }}</div>
+      <div v-if="n.Health && !online(n)" class="stale">{{ t('服务器离线，以下为最后上报的数据','Offline · showing last reported values') }}</div>
       <section class="metrics">
         <div v-for="key in directions" :key="key">
           <div class="label"><v-icon :color="key==='Up'?'primary':'teal'" size="18">{{ key==='Up'?'mdi-arrow-top-right':'mdi-arrow-bottom-left' }}</v-icon>
@@ -100,22 +100,22 @@
             <td>{{ clients.find(c=>c.id===Number(id))?.name ?? '#'+id }}</td><td>{{ bytes(u.Up) }}</td><td>{{ bytes(u.Down) }}</td>
           </tr></tbody>
         </v-table>
-        <p class="muted">{{ t('流量计入用户额度。出口延迟为节点发起的 HTTPS 请求耗时。','Traffic counts toward client quotas. Latency measures outbound HTTPS from the node.') }}</p>
+        <p class="muted">{{ t('流量计入用户额度。出口延迟为服务器发起的 HTTPS 请求耗时。','Traffic counts toward client quotas. Latency measures outbound HTTPS from the node.') }}</p>
       </section>
     </v-card>
     <v-dialog v-model="editing" max-width="680" :persistent="busy">
       <v-card class="pa-6" rounded="xl">
-        <h3 class="mb-4">{{ t('远程节点设置','Node settings') }}</h3>
+        <h3 class="mb-4">{{ t('远程服务器设置','Node settings') }}</h3>
         <v-alert v-if="error" type="error" class="mb-3">{{ error }}</v-alert>
         <v-text-field v-model.trim="draft.Name" :label="t('名称（英文、数字、横线、下划线）','Name (letters, numbers, - and _)')" />
-        <v-text-field v-model.trim="draft.Host" :label="t('节点域名（与 HY2 证书一致）或 IPv4','Node hostname (HY2 certificate name) or IPv4')" />
+        <v-text-field v-model.trim="draft.Host" :label="t('服务器域名（与 HY2 证书一致）或 IPv4','Node hostname (HY2 certificate name) or IPv4')" />
         <v-text-field v-model.trim="draft.SNI" label="Reality SNI" />
         <v-row>
           <v-col><v-text-field v-model.number="draft.RealityPort" type="number" label="Reality TCP" /></v-col>
           <v-col><v-text-field v-model.number="draft.HYPort" type="number" label="Hysteria2 UDP" /></v-col>
         </v-row>
         <p class="text-caption">{{ t('协议授权请前往「用户管理」编辑用户。','Manage protocol access in the client editor.') }}</p>
-        <v-switch v-model="draft.Enabled" color="primary" :label="t('启用节点','Enable node')" hide-details />
+        <v-switch v-model="draft.Enabled" color="primary" :label="t('启用服务器','Enable node')" hide-details />
         <p class="text-caption">{{ t('停用后立即隐藏订阅链接。Agent 确认停用前，已下载的链接仍可能可用。','Disabling hides links immediately. Existing links can still work until the agent confirms the change.') }}</p>
         <v-card-actions>
           <v-spacer /><v-btn :disabled="busy" @click="editing=false">{{ t('取消','Cancel') }}</v-btn>
@@ -206,7 +206,7 @@ function edit(n?:Row){
   editing.value=true
 }
 function confirmAction(n:Row,action:'rotate'|'delete'){
-  if(!window.confirm(action==='rotate'?t('旧令牌会立即失效，继续吗？','Invalidate the current token?'):t('确定删除节点？','Delete this node?')))return
+  if(!window.confirm(action==='rotate'?t('旧令牌会立即失效，继续吗？','Invalidate the current token?'):t('确定移除服务器？','Delete this node?')))return
   current.value=n
   void save(action)
 }
