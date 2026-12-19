@@ -6,6 +6,7 @@
       <v-btn variant="text" prepend-icon="mdi-refresh" :loading="loading" @click="load">{{ t('刷新','Refresh') }}</v-btn>
       <v-btn color="primary" prepend-icon="mdi-plus" @click="edit()">{{ t('注册节点','Register node') }}</v-btn>
     </div>
+    <SubscriptionPolicy />
     <p class="mb-5 text-medium-emphasis">{{ t('远程节点每 20 秒同步一次。订阅只发布已确认的配置。远程流量按用户累计并计入额度。','Nodes poll every 20 seconds. Only confirmed links are published. Reported usage counts toward client quotas.') }}</p>
     <v-alert v-if="error" type="error" class="mb-3">{{ error }}</v-alert>
     <v-card v-if="!nodes.length && !loading" variant="outlined" class="pa-8 text-center">
@@ -85,6 +86,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
+import SubscriptionPolicy from './SubscriptionPolicy.vue'
 import HttpUtils from '@/plugins/httputil'
 import { locale } from '@/locales'
 
