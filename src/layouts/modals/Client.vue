@@ -279,32 +279,29 @@
               <v-alert v-if="grantError" class="mt-4" type="error" variant="tonal">
                 {{ zh ? '授权信息加载失败，请重新打开用户编辑窗口。' : 'Could not load access. Reopen the client editor.' }}
               </v-alert>
-              <section v-else-if="grants.length" class="mt-5">
-                <h4 class="text-subtitle-1 font-weight-medium">{{ zh ? '远程服务器授权' : 'Remote node access' }}</h4>
-                <v-table density="compact">
-                  <thead><tr>
-                    <th>{{ zh ? '服务器' : 'Node' }}</th>
-                    <th class="text-center">Reality</th>
-                    <th class="text-center">Hysteria2</th>
-                  </tr></thead>
-                  <tbody>
-                    <tr v-for="row in grants" :key="row.id">
-                      <td>{{ row.name }}
-                        <v-chip v-if="!row.enabled" size="x-small">{{ zh ? '已停用' : 'Disabled' }}</v-chip>
-                      </td>
-                      <td v-for="protocol in grantProtocols" :key="protocol">
-                        <div class="d-flex justify-center">
-                          <v-checkbox-btn v-model="row[protocol]" class="flex-grow-0"
-                            :aria-label="row.name + ' ' + (protocol === 'hy2' ? 'Hysteria2' : 'Reality')" />
-                        </div>
-                      </td>
-                    </tr>
-                  </tbody>
-                </v-table>
-                <p class="text-caption text-medium-emphasis mt-1">
-                  {{ zh ? '保存后由远程服务器同步，新增授权在确认后加入原订阅。' : 'New access appears in the existing subscription after node confirmation.' }}
-                </p>
-              </section>
+              <v-select
+                v-else-if="grants.length"
+                v-model="selectedNodes"
+                class="mt-4"
+                :items="nodeItems"
+                :label="zh ? '远程节点' : 'Remote nodes'"
+                :hint="nodeHint"
+                persistent-hint
+                multiple
+                chips
+                closable-chips
+                clearable
+              >
+                <template #append>
+                  <v-icon
+                    v-tooltip:top="$t('all')"
+                    :aria-label="zh ? '全选启用的远程节点' : 'Select all enabled remote nodes'"
+                    :disabled="!remoteProtocols.reality && !remoteProtocols.hy2"
+                    icon="mdi-set-all"
+                    @click="setAllNodes"
+                  />
+                </template>
+              </v-select>
             </v-window-item>
             <v-window-item value="t2">
               <v-row>
@@ -495,7 +492,8 @@ export default {
     return {
       zh: locale.startsWith('zh'),
       grants: [] as GrantRow[],
-      grantProtocols: ['reality', 'hy2'] as const,
+      selectedNodes: [] as number[],
+      initialProtocols: { reality: false, hy2: false },
       grantError: false,
       loadSeq: 0,
       beforeEdit: '',
@@ -510,6 +508,49 @@ export default {
     }
   },
   computed: {
+    remoteProtocols() {
+      const { inbounds, tlsConfigs } = Data()
+      const selected = inbounds.filter(i => this.client.inbounds.includes(i.id))
+      return {
+        reality: selected.some(i => i.type === 'vless' && i.tls_id > 0 &&
+          tlsConfigs.some(t => t.id === i.tls_id && t.server?.reality?.enabled)),
+        hy2: selected.some(i => i.type === 'hysteria2'),
+      }
+    },
+    effectiveGrants(): GrantRow[] {
+      const { reality, hy2 } = this.remoteProtocols
+      const changed = reality !== this.initialProtocols.reality || hy2 !== this.initialProtocols.hy2
+      return this.grants.map(row => {
+        if (!this.selectedNodes.includes(row.id)) return { ...row, reality: false, hy2: false }
+        // Preserve per-node exceptions until the inbound protocol set changes.
+        if (!changed && (row.reality || row.hy2)) return row
+        return { ...row, reality, hy2 }
+      })
+    },
+    nodeItems() {
+      const { reality, hy2 } = this.remoteProtocols
+      return this.effectiveGrants.map(row => {
+        const selected = this.selectedNodes.includes(row.id)
+        let title = row.name
+        if (!row.enabled) title += this.zh ? '（已停用）' : ' (disabled)'
+        if (selected && (row.reality !== reality || row.hy2 !== hy2)) {
+          title += ' · ' + [row.reality && 'Reality', row.hy2 && 'Hysteria2'].filter(Boolean).join(' / ')
+        }
+        const disabled = !selected && !reality && !hy2 && !row.initial.reality && !row.initial.hy2
+        return { value: row.id, title, props: { disabled } }
+      })
+    },
+    nodeHint(): string {
+      const { reality, hy2 } = this.remoteProtocols
+      if (!reality && !hy2) {
+        if (this.selectedNodes.length && (this.initialProtocols.reality || this.initialProtocols.hy2)) {
+          return this.zh ? '未选择支持的入站，保存后将取消所选节点的授权。' : 'Saving without a supported inbound revokes access to the selected nodes.'
+        }
+        return this.zh ? '请先选择 VLESS Reality 或 Hysteria2 入站。' : 'Select a VLESS Reality or Hysteria2 inbound first.'
+      }
+      return this.zh ? '节点协议跟随入站标签，保存后自动同步'
+        : 'Node protocols follow inbound tags and sync after saving.'
+    },
     clientInbounds: {
       get() { return this.client.inbounds.length>0 ? [...this.client.inbounds].sort() : [] },
       set(v:number[]) { this.client.inbounds = v.length == 0 ?  [] : v.sort() }
@@ -596,6 +637,8 @@ export default {
         this.extLinks = this.client.links?.filter(l => l.type === 'external') ?? []
         this.subLinks = this.client.links?.filter(l => l.type === 'sub') ?? []
         this.grants = grantsFor(result.obj.nodes, id)
+        this.initialProtocols = this.remoteProtocols
+        this.selectedNodes = this.grants.filter(r => r.reality || r.hy2).map(r => r.id)
         this.beforeEdit = this.formSnapshot()
       } catch {
         if (seq === this.loadSeq) this.grantError = true
@@ -610,7 +653,7 @@ export default {
     },
     async saveChanges() {
       if (!this.visible || this.loading || this.grantError || (this.id > 0 && this.client.id !== this.id)) return
-      const remoteAccess = changedGrants(this.grants)
+      const remoteAccess = changedGrants(this.effectiveGrants)
       if (this.id > 0 && remoteAccess.length && this.beforeEdit === this.formSnapshot()) {
         this.loading = true
         try {
@@ -637,6 +680,12 @@ export default {
     },
     setDate(newDate:number){
       this.client.expiry = newDate
+    },
+    setAllNodes() {
+      if (!this.remoteProtocols.reality && !this.remoteProtocols.hy2) return
+      this.selectedNodes = this.grants
+        .filter(row => row.enabled || this.selectedNodes.includes(row.id))
+        .map(row => row.id)
     },
     setAllInbounds(){
       this.client.inbounds = this.inboundTags.map(i => i.value).sort()
