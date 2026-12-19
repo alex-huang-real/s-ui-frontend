@@ -55,7 +55,7 @@ export default {
     system: "Phòng bán",
   },
   pages: {
-    nodes: "Remote nodes",
+    nodes: "Nodes",
     login: "Đăng nhập",
     home: "Trang chủ",
     inbounds: "Đầu Vào",

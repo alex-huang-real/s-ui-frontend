@@ -55,7 +55,7 @@ export default {
     system: "Система",
   },
   pages: {
-    nodes: "Remote nodes",
+    nodes: "Nodes",
     login: "Вход",
     home: "Главная",
     inbounds: "Входящие",

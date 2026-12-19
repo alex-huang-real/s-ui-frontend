@@ -3,7 +3,7 @@
     <header class="toolbar">
       <div>
         <h2>{{ $t('pages.nodes') }}</h2>
-        <div class="muted">{{ t('在线','Online') }} {{ nodes.filter(online).length }} / {{ nodes.length }}
+        <div class="muted">{{ t('在线','Online') }} {{ onlineCount }} / {{ totalCount }}
           <span class="divider">·</span>{{ t('每 20 秒刷新','Refreshes every 20 s') }}</div>
       </div>
       <v-spacer />
@@ -12,11 +12,77 @@
     </header>
     <SubscriptionPolicy />
     <v-alert v-if="error && !editing" type="error" class="mb-4">{{ error }}</v-alert>
-    <v-progress-linear v-if="loading && !nodes.length" indeterminate color="primary" />
-    <v-card v-else-if="!nodes.length && !error" flat class="node empty">
+    <v-progress-linear v-if="loading && !nodes.length && !local" indeterminate color="primary" />
+    <v-card v-else-if="!local && !nodes.length && !error" flat class="node empty">
       <v-icon size="42" color="primary">mdi-server-network-outline</v-icon>
-      <h3>{{ t('还没有远程服务器','No remote nodes') }}</h3>
+      <h3>{{ t('还没有节点','No nodes yet') }}</h3>
       <p class="muted">{{ t('注册后，在远程服务器上连接 Agent。','Register a node and connect its agent.') }}</p>
+    </v-card>
+    <v-card v-if="local" flat class="node">
+      <header class="identity">
+        <div class="server"><v-icon size="26">mdi-server</v-icon></div>
+        <div class="nodeName">
+          <div class="line">
+            <h3>{{ t('本机节点','Local node') }}</h3>
+            <span class="state" :class="localTone(local)">{{ localStatusText(local) }}</span>
+          </div>
+          <div class="muted hostname">{{ localModeLabel(local) }}</div>
+        </div>
+        <v-spacer />
+        <v-btn variant="text" color="primary" to="/inbounds" class="edit">
+          <v-icon start>mdi-cog-outline</v-icon>{{ t('入站管理','Inbounds') }}
+        </v-btn>
+      </header>
+      <div v-if="local.handoff && local.failure" class="stale text-error">{{ local.failure }}</div>
+      <div v-else-if="local.handoff && !local.running" class="stale">{{ t('本机 Agent 离线，以下为最后上报的数据','Local agent offline · showing last reported values') }}</div>
+      <section class="metrics">
+        <div>
+          <div class="label"><v-icon color="primary" size="18">mdi-arrow-top-right</v-icon>{{ t('累计上传','Uploaded') }}</div>
+          <div class="metric">{{ bytes(local.up).split(' ')[0] }} <small>{{ bytes(local.up).split(' ')[1] }}</small></div>
+        </div>
+        <div>
+          <div class="label"><v-icon color="teal" size="18">mdi-arrow-bottom-left</v-icon>{{ t('累计下载','Downloaded') }}</div>
+          <div class="metric">{{ bytes(local.down).split(' ')[0] }} <small>{{ bytes(local.down).split(' ')[1] }}</small></div>
+        </div>
+        <div>
+          <div class="label"><v-icon size="18" color="primary">mdi-layers-outline</v-icon>{{ t('运行模式','Runtime') }}</div>
+          <div class="metric compact">{{ local.handoff ? 'handoff' : local.mode }}</div>
+        </div>
+        <div>
+          <div class="label"><v-icon size="18" color="teal">mdi-lan-connect</v-icon>{{ t('本机入站','Inbounds') }}</div>
+          <div class="metric compact">{{ local.inbounds.filter(i => i.enable).length }} / {{ local.inbounds.length }}</div>
+        </div>
+      </section>
+      <div v-if="local.inbounds.length" class="protocols">
+        <div v-for="inb in local.inbounds" :key="inb.id" class="protocol">
+          <v-icon size="20" :color="inb.enable ? 'primary' : undefined">{{ inb.type === 'hysteria2' ? 'mdi-lightning-bolt-outline' : 'mdi-shield-lock-outline' }}</v-icon>
+          <b>{{ inb.tag }}</b>
+          <span class="muted port">{{ inb.type }}</span>
+          <v-spacer />
+          <span class="assigned">{{ inb.enable ? t('启用','Enabled') : t('停用','Disabled') }}</span>
+        </div>
+      </div>
+      <footer>
+        <div class="health">
+          <span :class="local.running ? 'good' : 'muted'">
+            <v-icon size="16">{{ local.running ? 'mdi-check-circle-outline' : 'mdi-stop-circle-outline' }}</v-icon>
+            sing-box {{ local.running ? t('运行中','running') : t('已停止','stopped') }}
+          </span>
+          <span v-if="local.handoff" class="muted">{{ t('上次同步','Last sync') }} {{ local.seen ? new Date(local.seen*1000).toLocaleString() : '—' }}</span>
+        </div>
+        <v-btn v-if="local.handoff" size="small" color="primary" variant="text" :aria-expanded="localExpanded"
+          :append-icon="localExpanded ? 'mdi-chevron-up' : 'mdi-chevron-down'" @click="localExpanded = !localExpanded">
+          {{ localExpanded ? t('收起详情','Hide details') : t('查看详情','Details') }}
+        </v-btn>
+      </footer>
+      <section v-if="local.handoff && localExpanded" class="details">
+        <div class="versions">
+          <span>{{ t('交接代次','Epoch') }} <code>{{ local.epoch?.slice(0,12) || '—' }}</code></span>
+          <span>{{ t('已应用版本','Applied') }} <code>{{ local.applied?.slice(0,12) || '—' }}</code></span>
+          <span>{{ t('目标版本','Desired') }} <code>{{ local.desired?.slice(0,12) || '—' }}</code></span>
+        </div>
+        <p class="muted">{{ t('本机静态模板由宿主交接目录锁定，如需调整入站或路由请先按回退流程归还后再修改。','Local template is locked by the host handoff bundle. Return the handoff before modifying inbounds or routes.') }}</p>
+      </section>
     </v-card>
     <v-card v-for="n in nodes" :key="n.ID" flat class="node">
       <header class="identity">
@@ -136,7 +202,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import SubscriptionPolicy from './SubscriptionPolicy.vue'
 import HttpUtils from '@/plugins/httputil'
 import { locale } from '@/locales'
@@ -146,6 +212,8 @@ interface NodeSettings { Name:string; Host:string; SNI:string; RealityPort:numbe
 interface Spec extends NodeSettings { RealityClients:number[]; HYClients:number[] }
 type Health={Running:boolean;StatsOK:boolean;CertError:boolean;ProbeMS:number;Expires:number}
 type Traffic={Up:number;Down:number}
+interface LocalInbound { id:number; tag:string; type:string; enable:boolean }
+interface LocalStatus { mode:string; handoff:boolean; running:boolean; ready:boolean; epoch?:string; applied?:string; desired?:string; failure?:string; seen?:number; up:number; down:number; inbounds:LocalInbound[] }
 function sum(n:Row,key:keyof Traffic){return Object.values(n.Usage).reduce((a,v)=>a+v[key],0)}
 function bytes(value:number){
   const i=Math.min(5,Math.floor(Math.log2(Math.max(1,value))/10))
@@ -154,10 +222,34 @@ function bytes(value:number){
 interface Row { Health:Health|null;Usage:Record<string,Traffic>; ID:number; Generation:number; Spec:Spec; Seen:number; Failure:string; Ready:boolean; Applied:string; Desired:string }
 type Client={id:number;name:string}
 const blank=():NodeSettings=>({Name:'',Host:'',SNI:'www.microsoft.com',RealityPort:47867,HYPort:443,Enabled:true})
-const nodes=ref<Row[]>([]), clients=ref<Client[]>([]), draft=ref(blank()), current=ref<Row>()
+const nodes=ref<Row[]>([]), local=ref<LocalStatus|null>(null), clients=ref<Client[]>([]), draft=ref(blank()), current=ref<Row>()
+const localExpanded=ref(false)
 const busy=ref(false), loading=ref(false),editing=ref(false),error=ref(''),token=ref('')
 const endpoint=new URL('agent/sync',document.baseURI).href
 const online=(n:Row)=>Date.now()/1000-n.Seen<90
+const onlineCount=computed(()=>nodes.value.filter(online).length+(local.value?.running?1:0))
+const totalCount=computed(()=>nodes.value.length+(local.value?1:0))
+function localModeLabel(l:LocalStatus){
+  if(l.handoff)return t('控制面已分离 · 同机交接 Agent','Controller + same-host handoff agent')
+  if(l.mode==='controller')return t('纯控制模式（无本机核心）','Controller mode (no local core)')
+  if(l.mode==='shadow')return t('影子模式（内嵌核心）','Shadow mode (embedded core)')
+  return t('传统单进程（内嵌核心）','Legacy mode (embedded core)')
+}
+function localTone(l:LocalStatus){
+  if(l.failure || (l.handoff && l.seen && !l.running))return 'text-error'
+  if(l.handoff && (!l.ready || !l.seen))return 'text-warning'
+  return l.running?'good':'muted'
+}
+function localStatusText(l:LocalStatus){
+  if(l.failure)return t('异常','Error')
+  if(l.handoff){
+    if(!l.seen)return t('等待连接','Not connected')
+    if(!l.running)return t('离线','Offline')
+    if(!l.ready)return t('待同步','Pending')
+    return t('已同步','Synced')
+  }
+  return l.running?t('运行中','Running'):t('已停止','Stopped')
+}
 const expanded=ref<number[]>([])
 function toggle(id:number){
   expanded.value=expanded.value.includes(id)?expanded.value.filter(i=>i!==id):[...expanded.value,id]
@@ -190,8 +282,8 @@ async function load(){
   if(loading.value)return
   loading.value=true
   try {
-    const r=await HttpUtils.get<{nodes:Row[];clients:Client[]}>('api/nodes')
-    if(r.success){nodes.value=r.obj.nodes;clients.value=r.obj.clients;error.value=''}
+    const r=await HttpUtils.get<{nodes:Row[];clients:Client[];local?:LocalStatus}>('api/nodes')
+    if(r.success){nodes.value=r.obj.nodes;clients.value=r.obj.clients;local.value=r.obj.local??null;error.value=''}
     else error.value=r.msg
   } finally {loading.value=false}
 }

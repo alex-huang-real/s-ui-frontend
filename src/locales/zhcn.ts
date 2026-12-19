@@ -55,7 +55,7 @@ export default {
     system: "跟随系统",
   },
   pages: {
-    nodes: "远程服务器",
+    nodes: "节点管理",
     login: "登录",
     home: "主页",
     inbounds: "入站管理",
