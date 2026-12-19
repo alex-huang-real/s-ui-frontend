@@ -365,7 +365,8 @@ onUnmounted(()=>clearInterval(timer))
 }
 .toolbar {margin-bottom:24px}
 h2 {margin:0;font-size:24px;line-height:1.4;margin-bottom:4px}
-h3 {margin:0;font-size:20px;line-height:1.35}
+h3 {font-size:20px;line-height:1.35}
+.node h3 {margin:0}
 .muted,.label,small,.assigned,.versions {color:var(--sub);font-size:13px}
 .divider {padding:0 8px}
 .node,.fleet :deep(.policy) {
