@@ -283,7 +283,14 @@
                   </v-col>
                   <v-col cols="8">
                     <v-chip
-                      v-if="tilesData.sbd?.running"
+                      v-if="Data().runtimeMode === 'controller'"
+                      density="compact"
+                      color="info"
+                    >
+                      {{ locale.startsWith('zh') ? '纯控制面' : 'Controller only' }}
+                    </v-chip>
+                    <v-chip
+                      v-else-if="tilesData.sbd?.running"
                       density="compact"
                       color="success"
                       variant="flat"

@@ -48,7 +48,7 @@
         </v-col>
         <!-- The core cannot be held down any other way: a plain stop is undone by
            the watchdog within five seconds. -->
-        <v-col cols="auto">
+        <v-col v-if="Data().runtimeMode !== 'controller'" cols="auto">
           <v-btn
             variant="outlined"
             :color="maintenance ? 'success' : 'error'"

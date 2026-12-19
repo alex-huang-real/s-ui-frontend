@@ -26,6 +26,7 @@ export interface Onlines {
 // field here is optional and setNewData tests for presence before assigning.
 export interface LoadedData {
   onlines?: Onlines
+  runtimeMode?: 'legacy' | 'shadow' | 'controller'
   maintenance?: boolean
   lastLog?: string
   subURI?: string
@@ -63,6 +64,7 @@ const Data = defineStore('Data', {
     enableTraffic: false,
     // The core is stopped on purpose. Polled with the rest so every page can
     // say so, not just the one that turned it on.
+    runtimeMode: 'legacy' as 'legacy' | 'shadow' | 'controller',
     maintenance: false,
     // The result of the custom release check.
     update: <UpdateInfo | null>null,
@@ -81,7 +83,8 @@ const Data = defineStore('Data', {
       const msg = await HttpUtils.get<LoadedData>('api/load', this.lastLoad >0 ? {lu: this.lastLoad} : {} )
       if(msg.success) {
         if (msg.obj.onlines) this.onlines = msg.obj.onlines
-        this.maintenance = msg.obj.maintenance ?? false
+        this.runtimeMode = msg.obj.runtimeMode ?? 'legacy'
+        this.maintenance = this.runtimeMode !== 'controller' && (msg.obj.maintenance ?? false)
         if (msg.obj.lastLog) {
           push.error({
             title: i18n.global.t('error.core'),
