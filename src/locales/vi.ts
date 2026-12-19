@@ -45,7 +45,7 @@ export default {
     timeout: "Không thể xác nhận đã nâng cấp. Kiểm tra journalctl -u s-ui-update.service trên máy chủ.",
     dockerHint: "Để cập nhật Docker, hãy tạo và dùng ảnh từ bản phát hành của fork trong liên kết.",
     manualHint: "Hãy cập nhật thủ công bằng bản phát hành của fork trong liên kết.",
-    noRelease: "Không tìm thấy bản phát hành token đăng ký đã công bố trong alex-huang-real/s-ui.",
+    noRelease: "Chưa có bản phát hành nào cho kênh hiện tại.",
     checkFailed: "Không thể kiểm tra bản tùy chỉnh trong alex-huang-real/s-ui. Hãy thử lại sau.",
     current: "Bản cài đặt đã được cập nhật.",
   },

@@ -45,7 +45,7 @@ export default {
     timeout: "無法確認升級完成。請在伺服器上檢查 journalctl -u s-ui-update.service。",
     dockerHint: "Docker 部署需要使用連結中的 fork Release 建置映像後更新。",
     manualHint: "請使用連結中的 fork Release 手動更新。",
-    noRelease: "在 alex-huang-real/s-ui 中找不到已發布的訂閱 Token 客製版，更新已停止。",
+    noRelease: "目前更新頻道尚無已發佈的版本。",
     checkFailed: "無法查詢 alex-huang-real/s-ui 的客製版，請稍後再試。",
     current: "目前已是最新版本。",
   },

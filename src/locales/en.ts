@@ -45,7 +45,7 @@ export default {
     timeout: "The upgrade could not be confirmed. On the server, check journalctl -u s-ui-update.service.",
     dockerHint: "To update Docker, build and use an image from the linked fork release.",
     manualHint: "Update this installation manually using the linked fork release.",
-    noRelease: "No published subscription-token release was found in alex-huang-real/s-ui.",
+    noRelease: "No published release for the current channel was found in alex-huang-real/s-ui.",
     checkFailed: "Could not check alex-huang-real/s-ui for a custom release. Try again later.",
     current: "This installation is already up to date.",
   },
