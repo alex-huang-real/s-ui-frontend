@@ -1,59 +1,110 @@
 <template>
-  <v-container class="py-6">
-    <div class="d-flex align-center flex-wrap ga-3 mb-5">
-      <h2>{{ $t('pages.nodes') }}</h2>
+  <v-container class="fleet" fluid>
+    <header class="toolbar">
+      <div>
+        <h2>{{ $t('pages.nodes') }}</h2>
+        <div class="muted">{{ t('在线','Online') }} {{ nodes.filter(online).length }} / {{ nodes.length }}
+          <span class="divider">·</span>{{ t('每 20 秒刷新','Refreshes every 20 s') }}</div>
+      </div>
       <v-spacer />
-      <v-btn variant="text" prepend-icon="mdi-refresh" :loading="loading" @click="load">{{ t('刷新','Refresh') }}</v-btn>
-      <v-btn color="primary" prepend-icon="mdi-plus" @click="edit()">{{ t('注册节点','Register node') }}</v-btn>
-    </div>
+      <v-btn variant="text" icon="mdi-refresh" size="small" :aria-label="t('刷新','Refresh')" :loading="loading" @click="load" />
+      <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="edit()">{{ t('注册节点','Register node') }}</v-btn>
+    </header>
     <SubscriptionPolicy />
-    <p class="mb-5 text-medium-emphasis">{{ t('远程节点每 20 秒同步一次。订阅只发布已确认的配置。远程流量按用户累计并计入额度。','Nodes poll every 20 seconds. Only confirmed links are published. Reported usage counts toward client quotas.') }}</p>
-    <v-alert v-if="error" type="error" class="mb-3">{{ error }}</v-alert>
-    <v-card v-if="!nodes.length && !loading" variant="outlined" class="pa-8 text-center">
-      {{ t('还没有远程节点。注册后，在备用机上配置 Agent。','Register a node, then set up the agent on the remote host.') }}
+    <v-alert v-if="error && !editing" type="error" class="mb-4">{{ error }}</v-alert>
+    <v-progress-linear v-if="loading && !nodes.length" indeterminate color="primary" />
+    <v-card v-else-if="!nodes.length && !error" flat class="node empty">
+      <v-icon size="42" color="primary">mdi-server-network-outline</v-icon>
+      <h3>{{ t('还没有远程节点','No remote nodes') }}</h3>
+      <p class="muted">{{ t('注册节点后，在远程服务器上连接 Agent。','Register a node and connect its agent.') }}</p>
     </v-card>
-    <v-card v-for="n in nodes" :key="n.ID" class="pa-4 mb-4" variant="outlined">
-      <div class="d-flex align-center flex-wrap ga-3">
-        <strong>{{ n.Spec.Name }}</strong>
-        <v-chip size="small" :color="n.Failure?'error':n.Ready&&online(n)?'success':'warning'">{{ status(n) }}</v-chip>
-        <span>{{ n.Spec.Host }}</span>
+    <v-card v-for="n in nodes" :key="n.ID" flat class="node">
+      <header class="identity">
+        <div class="server"><v-icon size="26">mdi-server-network</v-icon></div>
+        <div class="nodeName">
+          <div class="line">
+            <h3>{{ n.Spec.Name }}</h3>
+            <span class="state" :class="tone(n)">{{ status(n) }}</span>
+          </div>
+          <div class="muted hostname">{{ n.Spec.Host }}</div>
+        </div>
         <v-spacer />
-        <v-btn variant="text" @click="edit(n)">{{ t('编辑','Edit') }}</v-btn>
-        <v-btn variant="text" :disabled="busy" @click="confirmAction(n,'rotate')">{{ t('轮换令牌','Rotate token') }}</v-btn>
-        <v-btn variant="text" color="error" :disabled="busy || n.Spec.Enabled || !n.Ready" @click="confirmAction(n,'delete')">{{ t('删除','Delete') }}</v-btn>
+        <v-btn variant="text" color="primary" :disabled="busy" @click="edit(n)" class="edit">
+          <v-icon start>mdi-pencil-outline</v-icon>{{ t('编辑','Edit') }}
+        </v-btn>
+        <v-menu location="bottom end">
+          <template #activator="{props}">
+            <v-btn v-bind="props" icon="mdi-dots-horizontal" variant="text" size="small" :aria-label="t('更多操作','More actions')" />
+          </template>
+          <v-list density="compact">
+            <v-list-item prepend-icon="mdi-key-outline" :disabled="busy" @click="confirmAction(n,'rotate')" :title="t('轮换令牌','Rotate token')" />
+            <v-list-item prepend-icon="mdi-delete-outline" base-color="error" :disabled="busy || n.Spec.Enabled || !n.Ready"
+              :title="t('删除节点','Delete node')" :subtitle="n.Spec.Enabled || !n.Ready ? t('请先停用并等待同步','Disable and wait for sync') : undefined"
+              @click="confirmAction(n,'delete')" />
+          </v-list>
+        </v-menu>
+      </header>
+      <div v-if="n.Health && !online(n)" class="stale">{{ t('节点离线，以下为最后上报的数据','Offline · showing last reported values') }}</div>
+      <section class="metrics">
+        <div v-for="key in directions" :key="key">
+          <div class="label"><v-icon :color="key==='Up'?'primary':'teal'" size="18">{{ key==='Up'?'mdi-arrow-top-right':'mdi-arrow-bottom-left' }}</v-icon>
+            {{ key==='Up'?t('累计上传','Uploaded'):t('累计下载','Downloaded') }}</div>
+          <div class="metric">{{ bytes(sum(n,key)).split(' ')[0] }} <small>{{ bytes(sum(n,key)).split(' ')[1] }}</small></div>
+        </div>
+        <div>
+          <div class="label"><v-icon size="18" color="primary">mdi-pulse</v-icon>{{ t('出口延迟','Egress latency') }}</div>
+          <div v-if="n.Health && n.Health.ProbeMS>0" class="metric">{{ n.Health.ProbeMS }} <small>ms</small></div>
+          <div v-else class="metric compact" :class="{'text-error': n.Health?.ProbeMS}">{{ n.Health?.ProbeMS?t('探测失败','Failed'):t('未配置','Off') }}</div>
+        </div>
+        <div>
+          <div class="label"><v-icon size="18" color="teal">mdi-shield-check-outline</v-icon>{{ t('证书到期','TLS expiry') }}</div>
+          <div class="metric compact" :class="certTone(n)">{{ n.Health?.CertError ? t('重载异常','Reload error') : n.Health?.Expires ? date(n.Health.Expires) : '—' }}</div>
+        </div>
+      </section>
+      <div class="protocols">
+        <div v-for="p in protocols" :key="p.port" class="protocol">
+          <v-icon size="20" color="primary">{{ p.icon }}</v-icon>
+          <b>{{ p.name }}</b>
+          <span class="muted port">{{ p.transport }} {{ n.Spec[p.port] }}</span>
+          <v-spacer />
+          <span class="assigned"><v-icon size="17">mdi-account-outline</v-icon>{{ n.Spec[p.users].length }} {{ t('人','users') }}</span>
+        </div>
       </div>
-      <div class="my-2">Reality · TCP {{ n.Spec.RealityPort }} · {{ n.Spec.RealityClients.length }} {{ t('人','assigned') }}　
-        Hysteria2 · UDP {{ n.Spec.HYPort }} · {{ n.Spec.HYClients.length }} {{ t('人','assigned') }}</div>
-      <div class="text-caption text-medium-emphasis">{{ t('上次同步','Last sync') }} {{ n.Seen?new Date(n.Seen*1000).toLocaleString():'—' }}　
-        {{ t('已应用 / 目标版本','Applied / desired') }} <code>{{ n.Applied.slice(0,12)||'—' }} / {{ n.Desired.slice(0,12) }}</code></div>
-      <div v-if="n.Health" class="mt-3 d-flex flex-wrap ga-2">
-        <v-chip size="small" :color="n.Health.Running ? 'success' : 'default'">
-          sing-box · {{ n.Health.Running ? t('运行中','Running') : t('已停止','Stopped') }}
-        </v-chip>
-        <v-chip v-if="n.Health.Running" size="small" :color="n.Health.StatsOK ? 'success' : 'error'">
-          {{ n.Health.StatsOK ? t('统计正常','Stats OK') : t('采集失败','Stats unavailable') }}
-        </v-chip>
-        <v-chip size="small" :color="n.Health.ProbeMS < 0 ? 'error' : 'default'">
-          {{ t('出口 HTTPS','Egress HTTPS') }} · {{ n.Health.ProbeMS > 0 ? n.Health.ProbeMS+' ms' : n.Health.ProbeMS < 0 ? t('失败','Failed') : t('未配置','Off') }}
-        </v-chip>
-        <v-chip v-if="n.Health.CertError || n.Health.Expires" size="small"
-          :color="n.Health.CertError || n.Health.Expires*1000-Date.now()<14*86400000 ? 'warning' : 'default'">
-          {{ n.Health.CertError ? t('证书或重载异常','Certificate or reload error') : t('证书到期','TLS expiry')+' '+new Date(n.Health.Expires*1000).toLocaleDateString() }}
-        </v-chip>
-      </div>
-      <div v-if="!online(n) && n.Health" class="text-caption">{{ t('离线，以上为最后一次上报','Offline, last reported values') }}</div>
-      <details class="mt-3" v-if="Object.keys(n.Usage).length">
-        <summary>{{ t('节点累计流量','Node lifetime usage') }} · ↑ {{ bytes(sum(n,'Up')) }} ↓ {{ bytes(sum(n,'Down')) }}</summary>
-        <v-table density="compact">
+      <footer>
+        <div class="health">
+          <template v-if="n.Health">
+            <span :class="n.Health.Running && online(n)?'good':'muted'">
+              <v-icon size="16">{{ n.Health.Running?'mdi-check-circle-outline':'mdi-stop-circle-outline' }}</v-icon>
+              sing-box {{ n.Health.Running?t('运行中','running'):t('已停止','stopped') }}
+            </span>
+            <span v-if="n.Health.Running" :class="!online(n)?'muted':n.Health.StatsOK?'good':'text-error'">
+              <v-icon size="16">{{ n.Health.StatsOK?'mdi-check-circle-outline':'mdi-alert-circle-outline' }}</v-icon>
+              {{ n.Health.StatsOK?t('统计正常','Stats OK'):t('采集失败','Stats unavailable') }}
+            </span>
+          </template>
+          <span class="muted">{{ t('上次同步','Last sync') }} {{ n.Seen?new Date(n.Seen*1000).toLocaleString():'—' }}</span>
+        </div>
+        <v-btn size="small" color="primary" variant="text" :aria-expanded="expanded.includes(n.ID)"
+          :append-icon="expanded.includes(n.ID)?'mdi-chevron-up':'mdi-chevron-down'" @click="toggle(n.ID)">
+          {{ expanded.includes(n.ID)?t('收起详情','Hide details'):t('查看详情','Details') }}
+        </v-btn>
+      </footer>
+      <section v-if="expanded.includes(n.ID)" class="details">
+        <div class="versions">
+          <span>{{ t('已应用版本','Applied') }} <code>{{ n.Applied.slice(0,12)||'—' }}</code></span>
+          <span>{{ t('目标版本','Desired') }} <code>{{ n.Desired.slice(0,12)||'—' }}</code></span>
+        </div>
+        <v-table v-if="Object.keys(n.Usage).length" density="compact">
           <thead><tr><th>{{ t('用户','Client') }}</th><th>{{ t('上传','Upload') }}</th><th>{{ t('下载','Download') }}</th></tr></thead>
           <tbody><tr v-for="(u,id) in n.Usage" :key="id">
             <td>{{ clients.find(c=>c.id===Number(id))?.name ?? '#'+id }}</td><td>{{ bytes(u.Up) }}</td><td>{{ bytes(u.Down) }}</td>
           </tr></tbody>
         </v-table>
-      </details>
+        <p class="muted">{{ t('流量计入用户额度。出口延迟为节点发起的 HTTPS 请求耗时。','Traffic counts toward client quotas. Latency measures outbound HTTPS from the node.') }}</p>
+      </section>
     </v-card>
     <v-dialog v-model="editing" max-width="680" :persistent="busy">
-      <v-card class="pa-5">
+      <v-card class="pa-6" rounded="xl">
         <h3 class="mb-4">{{ t('远程节点设置','Node settings') }}</h3>
         <v-alert v-if="error" type="error" class="mb-3">{{ error }}</v-alert>
         <v-text-field v-model.trim="draft.Name" :label="t('名称（英文、数字、横线、下划线）','Name (letters, numbers, - and _)')" />
@@ -73,7 +124,7 @@
       </v-card>
     </v-dialog>
     <v-dialog :model-value="!!token" persistent max-width="650">
-      <v-card class="pa-6">
+      <v-card class="pa-6" rounded="xl">
         <h3>{{ t('连接 Agent','Connect agent') }}</h3>
         <p class="my-4">{{ t('令牌仅显示一次。请写入备用机的令牌文件，权限设为 0600。','Shown once. Store the token on the agent host with mode 0600.') }}</p>
         <v-text-field readonly :model-value="endpoint" label="--panel" />
@@ -107,6 +158,27 @@ const nodes=ref<Row[]>([]), clients=ref<Client[]>([]), draft=ref(blank()), curre
 const busy=ref(false), loading=ref(false),editing=ref(false),error=ref(''),token=ref('')
 const endpoint=new URL('agent/sync',document.baseURI).href
 const online=(n:Row)=>Date.now()/1000-n.Seen<90
+const expanded=ref<number[]>([])
+function toggle(id:number){
+  expanded.value=expanded.value.includes(id)?expanded.value.filter(i=>i!==id):[...expanded.value,id]
+}
+const directions=['Up','Down'] as const
+const protocols=[
+  {name:'Reality',icon:'mdi-shield-lock-outline',transport:'TCP',port:'RealityPort',users:'RealityClients'},
+  {name:'Hysteria2',icon:'mdi-lightning-bolt-outline',transport:'UDP',port:'HYPort',users:'HYClients'}
+] as const
+const date=(seconds:number)=>new Date(seconds*1000).toLocaleDateString(undefined,{year:'numeric',month:'2-digit',day:'2-digit'})
+function certTone(n:Row){
+  if (!n.Health) return ''
+  const left=n.Health.Expires*1000-Date.now()
+  if(n.Health.CertError || (n.Health.Expires && left<0))return 'text-error'
+  return n.Health.Expires && left<14*86400000?'text-warning':''
+}
+function tone(n:Row){
+  if(n.Failure || (n.Seen && !online(n)))return 'text-error'
+  if(!n.Ready || !n.Seen)return 'text-warning'
+  return n.Spec.Enabled?'good':'muted'
+}
 function status(n:Row){
   if(n.Failure)return n.Failure==='rollback failed'?t('回滚失败','Rollback failed'):t('应用失败','Apply failed')
   if(!n.Seen)return t('等待连接','Not connected')
@@ -153,3 +225,100 @@ let timer:ReturnType<typeof setInterval>
 onMounted(()=>{void load();timer=setInterval(()=>{if(!editing.value&&!busy.value)void load()},20000)})
 onUnmounted(()=>clearInterval(timer))
 </script>
+
+<style scoped>
+.fleet {
+  --hair: rgba(var(--v-theme-on-surface),.095);
+  --sub: rgba(var(--v-theme-on-surface),.66);
+  --positive: #08785b;
+  --tint: rgba(var(--v-theme-primary),.065);
+  max-width: 1180px;
+  padding: 32px 24px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+:global(.v-theme--dark .fleet) { --positive: #61d6b3; }
+.toolbar,.identity,.line,.label,.protocol,footer,.health,.health span,.assigned,.versions {
+  display:flex;align-items:center;gap:10px;
+}
+.toolbar {margin-bottom:24px}
+h2 {margin:0;font-size:24px;line-height:1.4;margin-bottom:4px}
+h3 {margin:0;font-size:20px;line-height:1.35}
+.muted,.label,small,.assigned,.versions {color:var(--sub);font-size:13px}
+.divider {padding:0 8px}
+.node,.fleet :deep(.policy) {
+  border:1px solid var(--hair);border-radius:16px;
+  box-shadow:0 3px 10px rgba(25,45,75,.035);
+  margin-bottom:20px;
+}
+.node {--pad:24px}
+.empty {text-align:center;padding:50px 16px}
+.empty h3 {margin:14px 0 6px}
+.identity {padding:22px var(--pad);gap:12px}
+.server,.fleet :deep(.policyIcon) {
+  display:grid;place-items:center;border-radius:12px;
+  color:rgb(var(--v-theme-primary));background:var(--tint);
+  width:46px;height:46px;flex-shrink:0;
+}
+.nodeName {min-width:0}
+.hostname {margin-top:3px;overflow-wrap:anywhere}
+.line {flex-wrap:wrap;overflow-wrap:anywhere}
+.state,.fleet :deep(.policyState) {
+  display:inline-flex;align-items:center;gap:6px;border-radius:20px;
+  font-size:12px;font-weight:600;padding:3px 10px;
+  background:color-mix(in srgb,currentColor 9%,transparent);
+}
+.state::before,.fleet :deep(.policyState::before) {content:'';width:6px;height:6px;background:currentColor;border-radius:50%}
+.good,.fleet :deep(.policyState.enabled) {color:var(--positive)}
+.stale {padding:0 var(--pad) 16px;color:var(--sub)}
+.metrics,.protocols {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0 var(--pad)}
+.metrics {background:rgba(var(--v-theme-on-surface),.033);padding:20px 0;border-radius:12px}
+.metrics>div {padding:0 24px;border-inline-start:1px solid var(--hair)}
+.metrics>div:first-child {border:none}
+.label,.assigned,.health span {gap:5px}
+.metric {font-size:24px;font-weight:600;line-height:31px;margin-top:6px}
+.metric small {font-size:14px;font-weight:500}
+.compact {font-size:20px}
+.protocols {grid-template-columns:repeat(2,minmax(0,1fr));padding:21px 0}
+.protocol {padding-inline:24px}
+.protocol+.protocol {border-inline-start:1px solid var(--hair)}
+.port {font-variant-numeric:tabular-nums}
+footer,.details {border-top:1px solid var(--hair);padding:12px var(--pad)}
+footer {justify-content:space-between}
+.health,.versions {gap:8px 20px;flex-wrap:wrap;font-size:13px}
+.details {padding-block:20px}
+.versions {margin-bottom:12px}
+code {color:rgb(var(--v-theme-on-surface));padding-inline-start:6px}
+.details p {margin-top:12px}
+@media(max-width:900px){
+  .metrics>div,.protocol {padding-inline:14px}
+  .protocols {grid-template-columns:1fr;padding:6px 0}
+  .protocol {padding-block:13px}
+  .protocol+.protocol {border-inline-start:none;border-top:1px solid var(--hair)}
+}
+@media(max-width:720px){
+  .fleet {padding:20px 12px}
+  .fleet :deep(.policy .policyIcon) {display:none}
+  .node {--pad:14px}
+  .toolbar,.identity {gap:4px}
+  .toolbar {margin-bottom:16px}
+  .toolbar>div:first-child {min-width:0}
+  h2 {font-size:20px}
+  h3 {font-size:17px}
+  .identity {padding-block:16px}
+  .server {width:36px;height:36px;margin-inline-end:6px}
+  .hostname {font-size:12px}
+  .line {gap:5px}
+  .edit {min-width:0;padding:0 6px}
+  .edit :deep(.v-icon) {display:none}
+  .metrics {grid-template-columns:repeat(2,minmax(0,1fr));row-gap:18px;padding:15px 0}
+  .metrics>div:nth-child(odd){border:none}
+  .metric {font-size:20px;line-height:24px}
+  .compact {font-size:16px}
+  .protocol {padding-inline:2px;gap:6px}
+  .health {gap:5px 12px}
+  footer {align-items:flex-end;gap:0}
+  footer .v-btn {padding:0 4px}
+  .muted,.health,.assigned {font-size:12px}
+}
+</style>

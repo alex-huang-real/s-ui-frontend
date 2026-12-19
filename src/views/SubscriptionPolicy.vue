@@ -1,22 +1,26 @@
 <template>
-  <v-card class="mb-5 pa-4" variant="outlined">
-    <div class="d-flex align-center flex-wrap ga-3">
-      <strong>{{ t('统一订阅策略','Subscription policy') }}</strong>
-      <v-chip size="small" :color="saved?.Enabled ? 'success' : 'default'">
-        {{ !saved ? '—' : saved.Enabled ? t('已启用','Enabled') : t('原有模板','Original templates') }}
-      </v-chip>
-      <v-spacer />
-      <v-btn variant="text" :loading="loading" @click="load(true)">
-        {{ t('配置','Configure') }}
-      </v-btn>
+  <v-card class="policy" flat>
+    <div class="policyIcon"><v-icon size="22">mdi-tune-variant</v-icon></div>
+    <div class="policySummary">
+      <div class="policyTitle">
+        <strong>{{ t('统一订阅策略','Subscription policy') }}</strong>
+        <span class="policyState" :class="{enabled:saved?.Enabled}">
+          {{ !saved ? '—' : saved.Enabled ? t('已启用','Enabled') : t('原有模板','Original templates') }}
+        </span>
+      </div>
+      <div v-if="saved?.Enabled" class="policyText">
+        <span>Clash · {{ saved.RemoteFirst ? t('远程优先','Remote first') : t('本地优先','Local first') }}</span>
+        <span>sing-box · {{ t('自动择优','URLTest') }}</span>
+        <span>{{ t('间隔','Interval') }} {{ saved.Interval }} s</span>
+        <span>{{ t('容差','Tolerance') }} {{ saved.Tolerance }} ms</span>
+      </div>
     </div>
-    <div v-if="saved?.Enabled" class="mt-2 text-body-2">
-      Clash · {{ saved.RemoteFirst ? t('远程优先','Remote first') : t('本地优先','Local first') }}
-      · {{ saved.Interval }} s　sing-box · URLTest · {{ saved.Tolerance }} ms
-    </div>
+    <v-btn variant="tonal" color="primary" :loading="loading" @click="load(true)">
+      {{ t('配置策略','Configure') }}
+    </v-btn>
     <v-alert v-if="error && !open" type="error" class="mt-2">{{ error }}</v-alert>
     <v-dialog v-model="open" max-width="680" :persistent="busy">
-      <v-card class="pa-5">
+      <v-card class="pa-6" rounded="xl">
         <h3>{{ t('统一订阅策略','Subscription policy') }}</h3>
         <v-switch v-model="draft.Enabled" color="primary" hide-details
           :label="t('对所有用户启用客户端自动切换','Enable client-side switching for all users')" />
@@ -29,7 +33,7 @@
             :items="[{title:t('本地及外部链接 → 远程节点','Local and external → remote'),value:false},
                      {title:t('远程节点 → 本地及外部链接','Remote → local and external'),value:true}]" />
           <v-text-field v-model.trim="draft.URL" :label="t('客户端探测地址（HTTPS）','Client probe URL (HTTPS)')" />
-          <v-row dense>
+          <v-row density="compact">
             <v-col cols="12" sm="6">
               <v-text-field v-model.number="draft.Interval" type="number" min="30" max="1800"
                 :label="t('间隔（30–1800 秒）','Interval (30–1800 s)')" />
@@ -102,3 +106,23 @@ async function save() {
 }
 onMounted(() => load(false))
 </script>
+
+<style scoped>
+.policy {display:flex;align-items:center;gap:14px;padding:18px 24px;flex-wrap:wrap}
+.policySummary {flex:1;min-width:0}
+.policyTitle,.policyText {display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.policyTitle {font-size:16px}
+.policyText {color:var(--sub);font-size:13px;margin-top:5px}
+.policyText span+span {border-inline-start:1px solid var(--hair);padding-inline-start:12px}
+.policy .v-alert {flex-basis:100%}
+@media(max-width:720px){
+ .policy {display:grid;grid-template-columns:1fr auto;gap:10px;padding:14px}
+ .policySummary {display:contents}
+ .policy .v-btn {grid-column:2;grid-row:1}
+ .policyTitle {font-size:14px;gap:5px}
+ .policyText {grid-row:2;grid-column:1/-1;font-size:12px;margin:0;display:grid;grid-template-columns:1fr 1fr}
+ .policyText span+span {padding:0;border:none}
+ .v-btn {padding:0 10px}
+ .policy .v-alert {grid-column:1/-1}
+}
+</style>
