@@ -23,12 +23,15 @@
         <div class="server"><v-icon size="26">mdi-server</v-icon></div>
         <div class="nodeName">
           <div class="line">
-            <h3>{{ t('本机节点','Local node') }}</h3>
+            <h3>{{ local.name || t('本机节点','Local node') }}</h3>
             <span class="state" :class="localTone(local)">{{ localStatusText(local) }}</span>
           </div>
           <div class="muted hostname">{{ localModeLabel(local) }}</div>
         </div>
         <v-spacer />
+        <v-btn variant="text" color="primary" :disabled="busy" @click="editLocal" class="edit">
+          <v-icon start>mdi-pencil-outline</v-icon>{{ t('编辑','Edit') }}
+        </v-btn>
         <v-btn variant="text" color="primary" to="/inbounds" class="edit">
           <v-icon start>mdi-cog-outline</v-icon>{{ t('入站管理','Inbounds') }}
         </v-btn>
@@ -169,6 +172,18 @@
         <p class="muted">{{ t('流量计入用户额度。出口延迟为服务器发起的 HTTPS 请求耗时。','Traffic counts toward client quotas. Latency measures outbound HTTPS from the node.') }}</p>
       </section>
     </v-card>
+    <v-dialog v-model="editingLocal" max-width="480" :persistent="busy">
+      <v-card class="pa-6" rounded="xl">
+        <h3 class="mb-4">{{ t('本机节点名称','Local node name') }}</h3>
+        <v-alert v-if="error" type="error" class="mb-3">{{ error }}</v-alert>
+        <v-text-field v-model.trim="localNameDraft" :placeholder="t('本机节点','Local node')" :label="t('显示名称（留空恢复默认）','Display name (leave blank for default)')" maxlength="48" />
+        <p class="text-caption">{{ t('仅修改面板显示名称，不影响交接模板、用户凭据或订阅链接。','Display name only; does not affect the handoff template, credentials, or subscriptions.') }}</p>
+        <v-card-actions>
+          <v-spacer /><v-btn :disabled="busy" @click="editingLocal=false">{{ t('取消','Cancel') }}</v-btn>
+          <v-btn color="primary" :loading="busy" @click="saveLocalName">{{ t('保存','Save') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
     <v-dialog v-model="editing" max-width="680" :persistent="busy">
       <v-card class="pa-6" rounded="xl">
         <h3 class="mb-4">{{ t('远程服务器设置','Node settings') }}</h3>
@@ -213,7 +228,7 @@ interface Spec extends NodeSettings { RealityClients:number[]; HYClients:number[
 type Health={Running:boolean;StatsOK:boolean;CertError:boolean;ProbeMS:number;Expires:number}
 type Traffic={Up:number;Down:number}
 interface LocalInbound { id:number; tag:string; type:string; enable:boolean }
-interface LocalStatus { mode:string; handoff:boolean; running:boolean; ready:boolean; epoch?:string; applied?:string; desired?:string; failure?:string; seen?:number; up:number; down:number; inbounds:LocalInbound[] }
+interface LocalStatus { name?:string; mode:string; handoff:boolean; running:boolean; ready:boolean; epoch?:string; applied?:string; desired?:string; failure?:string; seen?:number; up:number; down:number; inbounds:LocalInbound[] }
 function sum(n:Row,key:keyof Traffic){return Object.values(n.Usage).reduce((a,v)=>a+v[key],0)}
 function bytes(value:number){
   const i=Math.min(5,Math.floor(Math.log2(Math.max(1,value))/10))
@@ -223,7 +238,7 @@ interface Row { Health:Health|null;Usage:Record<string,Traffic>; ID:number; Gene
 type Client={id:number;name:string}
 const blank=():NodeSettings=>({Name:'',Host:'',SNI:'www.microsoft.com',RealityPort:47867,HYPort:443,Enabled:true})
 const nodes=ref<Row[]>([]), local=ref<LocalStatus|null>(null), clients=ref<Client[]>([]), draft=ref(blank()), current=ref<Row>()
-const localExpanded=ref(false)
+const localExpanded=ref(false), editingLocal=ref(false), localNameDraft=ref('')
 const busy=ref(false), loading=ref(false),editing=ref(false),error=ref(''),token=ref('')
 const endpoint=new URL('agent/sync',document.baseURI).href
 const online=(n:Row)=>Date.now()/1000-n.Seen<90
@@ -287,6 +302,21 @@ async function load(){
     else error.value=r.msg
   } finally {loading.value=false}
 }
+function editLocal(){
+  error.value=''
+  localNameDraft.value=local.value?.name??''
+  editingLocal.value=true
+}
+async function saveLocalName(){
+  if(busy.value)return
+  busy.value=true
+  try {
+    const r=await HttpUtils.post<{token:string}>('api/nodes',{Action:'localName',Name:localNameDraft.value},{headers:{'Content-Type':'application/json'}})
+    if(!r.success){error.value=r.msg;return}
+    editingLocal.value=false
+    await load()
+  } finally {busy.value=false}
+}
 function edit(n?:Row){
   error.value=''
   current.value=n
@@ -314,7 +344,7 @@ async function save(Action:string){
   } finally {busy.value=false}
 }
 let timer:ReturnType<typeof setInterval>
-onMounted(()=>{void load();timer=setInterval(()=>{if(!editing.value&&!busy.value)void load()},20000)})
+onMounted(()=>{void load();timer=setInterval(()=>{if(!editing.value&&!editingLocal.value&&!busy.value)void load()},20000)})
 onUnmounted(()=>clearInterval(timer))
 </script>
 
