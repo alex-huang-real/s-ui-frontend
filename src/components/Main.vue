@@ -120,9 +120,38 @@
           >
             {{ $t('main.stats.title') }} <v-icon icon="mdi-chart-box-outline" />
           </v-btn>
+          <v-select
+            v-if="nodeOptions.length > 1"
+            v-model="selectedNode"
+            :items="nodeOptions"
+            item-title="title"
+            item-value="value"
+            density="compact"
+            variant="outlined"
+            hide-details
+            prepend-inner-icon="mdi-server-network"
+            style="display: inline-block; width: 200px; margin-inline-start: 10px; vertical-align: middle;"
+            @update:model-value="switchNode"
+          />
         </v-col>
       </v-row>
-      <v-row>
+      <v-row
+        v-if="isRemoteNode"
+        class="d-flex align-center justify-center"
+        style="margin-top: 4px;"
+      >
+        <v-col cols="auto">
+          <v-chip
+            size="small"
+            variant="tonal"
+            :color="telemetryChipColor"
+            :prepend-icon="telemetryChipIcon"
+          >
+            {{ telemetryChipText }}
+          </v-chip>
+        </v-col>
+      </v-row>
+      <v-row :key="viewKey">
         <v-col
           v-for="i in reloadItems"
           :key="i"
@@ -241,18 +270,20 @@
                     </v-chip>
                   </v-col>
                   <v-col cols="3">
-                    S-UI
+                    {{ isRemoteNode ? 'Agent' : 'S-UI' }}
                   </v-col>
                   <v-col cols="9">
                     <v-chip
+                      v-if="tilesData.sys?.appVersion || tilesData.sys?.coreVersion"
                       v-tooltip:top="{ text: 'Sing-Box v' + tilesData.sys?.coreVersion, disabled: !tilesData.sys?.coreVersion }"
                       density="compact"
                       color="primary"
                     >
-                      v{{ tilesData.sys?.appVersion }}
+                      {{ tilesData.sys?.appVersion ? 'v' + tilesData.sys.appVersion : 'Sing-Box v' + tilesData.sys?.coreVersion }}
                     </v-chip>
+                    <span v-else>-</span>
                     <v-chip
-                      v-if="Data().update?.status === 'available'"
+                      v-if="!isRemoteNode && Data().update?.status === 'available'"
                       v-tooltip:top="$t('update.hint', { current: Data().update?.current })"
                       density="compact"
                       color="info"
@@ -283,7 +314,7 @@
                   </v-col>
                   <v-col cols="8">
                     <v-chip
-                      v-if="Data().runtimeMode === 'controller'"
+                      v-if="!isRemoteNode && Data().runtimeMode === 'controller'"
                       density="compact"
                       color="info"
                     >
@@ -300,7 +331,7 @@
                     <!-- A core stopped on purpose reads the same as a crashed
                          one here, and the operator has to be able to tell. -->
                     <v-chip
-                      v-else-if="tilesData.sbd?.maintenance"
+                      v-else-if="!isRemoteNode && tilesData.sbd?.maintenance"
                       density="compact"
                       color="warning"
                       variant="flat"
@@ -308,15 +339,16 @@
                       {{ $t('setting.maintenance') }}
                     </v-chip>
                     <v-chip
-                      v-else
+                      v-else-if="tilesData.sbd"
                       density="compact"
                       color="error"
                       variant="flat"
                     >
                       {{ $t('no') }}
                     </v-chip>
+                    <span v-else>-</span>
                     <v-chip
-                      v-if="tilesData.sbd?.running && !loading"
+                      v-if="!isRemoteNode && tilesData.sbd?.running && !loading"
                       density="compact"
                       color="transparent"
                       style="cursor: pointer;"
@@ -370,7 +402,7 @@
                     {{ $t('online') }}
                   </v-col>
                   <v-col cols="8">
-                    <template v-if="tilesData.sbd?.running">
+                    <template v-if="!isRemoteNode && tilesData.sbd?.running">
                       <v-chip
                         v-if="Data().onlines.user"
                         density="compact"
@@ -528,6 +560,17 @@ interface SingBoxInfo {
   }
 }
 
+interface TelemetryMeta {
+  node: string
+  watching: boolean
+  updatedAt: number
+}
+
+interface NodeOption {
+  title: string
+  value: string
+}
+
 interface TilesData {
   cpu: number
   mem: Usage
@@ -537,9 +580,89 @@ interface TilesData {
   dio: DiskIo
   sys: SysInfo
   sbd: SingBoxInfo
+  _meta?: TelemetryMeta
 }
 
 const tilesData = ref(<TilesData>{})
+const selectedNode = ref('panel')
+const viewKey = ref(0)
+const nodeOptions = ref<NodeOption[]>([
+  { title: locale.startsWith('zh') ? '本机面板' : 'Controller panel', value: 'panel' },
+])
+const isRemoteNode = computed(() => selectedNode.value !== 'panel')
+
+const telemetryAgeSec = computed(() => {
+  const ts = tilesData.value._meta?.updatedAt || 0
+  if (!ts) return -1
+  return Math.max(0, Math.floor(Date.now() / 1000) - ts)
+})
+
+const hasTelemetryData = computed(() => {
+  const d = tilesData.value
+  return Boolean(d._meta?.updatedAt) || d.cpu !== undefined || Boolean(d.mem || d.dsk || d.net || d.dio || d.sys || d.sbd)
+})
+
+const telemetryChipColor = computed(() => {
+  if (!hasTelemetryData.value) return 'info'
+  if (telemetryAgeSec.value > 30) return 'warning'
+  return 'success'
+})
+
+const telemetryChipIcon = computed(() => {
+  if (!hasTelemetryData.value) return 'mdi-timer-sand'
+  if (telemetryAgeSec.value > 30) return 'mdi-clock-alert-outline'
+  return 'mdi-access-point'
+})
+
+const telemetryChipText = computed(() => {
+  const zh = locale.startsWith('zh')
+  if (!hasTelemetryData.value) {
+    return zh ? '正在唤醒节点按需采集（最多约 20 秒）…' : 'Waking node on-demand telemetry (up to ~20s)…'
+  }
+  if (telemetryAgeSec.value > 30) {
+    return zh
+      ? `节点数据已滞后（上次上报 ${HumanReadable.formatSecond(telemetryAgeSec.value)} 前）`
+      : `Stale node telemetry (last reported ${HumanReadable.formatSecond(telemetryAgeSec.value)} ago)`
+  }
+  return zh
+    ? `按需实时采集中 · ${telemetryAgeSec.value}s 前`
+    : `Live on-demand telemetry · ${telemetryAgeSec.value}s ago`
+})
+
+const loadNodeOptions = async () => {
+  const r = await HttpUtils.get<{
+    nodes?: { ID: number; Spec: { Name: string } }[]
+    local?: { name?: string; handoff?: boolean }
+  }>('api/nodes')
+  if (!r.success || !r.obj) return
+  const opts: NodeOption[] = [
+    { title: locale.startsWith('zh') ? '本机面板' : 'Controller panel', value: 'panel' },
+  ]
+  if (r.obj.local?.handoff) {
+    opts.push({
+      title: r.obj.local.name || (locale.startsWith('zh') ? '本机节点' : 'Local node'),
+      value: 'local',
+    })
+  }
+  for (const n of r.obj.nodes ?? []) {
+    opts.push({
+      title: n.Spec.Name,
+      value: `remote:${n.ID}`,
+    })
+  }
+  nodeOptions.value = opts
+  if (!opts.some(o => o.value === selectedNode.value)) {
+    selectedNode.value = 'panel'
+  }
+}
+
+const switchNode = async () => {
+  tilesData.value = <TilesData>{}
+  viewKey.value++
+  if (Data().reloadItems.length > 0) {
+    await reloadData()
+  }
+}
 
 const reloadItems = computed({
   get() { return Data().reloadItems },
@@ -555,16 +678,23 @@ const reloadItems = computed({
 const reloadData = async () => {
   const request = [...new Set(reloadItems.value.map(r => r.split('-')[1]))]
   if (tilesData.value?.sys?.appVersion) request.filter(r => r != 'sys')
-  const data = await HttpUtils.get<TilesData>('api/status',{ r: request.join(',')})
-  if (data.success) {
+  const params: Record<string, string> = { r: request.join(',') }
+  if (isRemoteNode.value) params.node = selectedNode.value
+  const reqNode = selectedNode.value
+  const data = await HttpUtils.get<TilesData>('api/status', params)
+  if (data.success && reqNode === selectedNode.value) {
     tilesData.value = data.obj
   }
 }
 
 const reloadSys = async () => {
-  const data = await HttpUtils.get<TilesData>('api/status',{ r: 'sys'})
-  if (data.success) {
+  const params: Record<string, string> = { r: 'sys' }
+  if (isRemoteNode.value) params.node = selectedNode.value
+  const reqNode = selectedNode.value
+  const data = await HttpUtils.get<TilesData>('api/status', params)
+  if (data.success && reqNode === selectedNode.value) {
     tilesData.value.sys = data.obj.sys
+    if (data.obj._meta) tilesData.value._meta = data.obj._meta
   }
 }
 
@@ -596,6 +726,7 @@ const stopTimer = () => {
 
 onMounted(async () => {
   loading.value = true
+  void loadNodeOptions()
   if (Data().reloadItems.length != 0) {
     await reloadData()
     startTimer()
