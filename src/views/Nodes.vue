@@ -6,7 +6,7 @@
       <v-btn variant="text" prepend-icon="mdi-refresh" :loading="loading" @click="load">{{ t('刷新','Refresh') }}</v-btn>
       <v-btn color="primary" prepend-icon="mdi-plus" @click="edit()">{{ t('注册节点','Register node') }}</v-btn>
     </div>
-    <p class="mb-5 text-medium-emphasis">{{ t('远程节点每 20 秒同步一次。订阅只发布已确认的配置。远程流量暂不计入主面板。','Nodes poll every 20 seconds. Only confirmed links are published. Remote traffic is not counted here.') }}</p>
+    <p class="mb-5 text-medium-emphasis">{{ t('远程节点每 20 秒同步一次。订阅只发布已确认的配置。远程流量按用户累计并计入额度。','Nodes poll every 20 seconds. Only confirmed links are published. Reported usage counts toward client quotas.') }}</p>
     <v-alert v-if="error" type="error" class="mb-3">{{ error }}</v-alert>
     <v-card v-if="!nodes.length && !loading" variant="outlined" class="pa-8 text-center">
       {{ t('还没有远程节点。注册后，在备用机上配置 Agent。','Register a node, then set up the agent on the remote host.') }}
@@ -25,6 +25,31 @@
         Hysteria2 · UDP {{ n.Spec.HYPort }} · {{ n.Spec.HYClients.length }} {{ t('人','assigned') }}</div>
       <div class="text-caption text-medium-emphasis">{{ t('上次同步','Last sync') }} {{ n.Seen?new Date(n.Seen*1000).toLocaleString():'—' }}　
         {{ t('已应用 / 目标版本','Applied / desired') }} <code>{{ n.Applied.slice(0,12)||'—' }} / {{ n.Desired.slice(0,12) }}</code></div>
+      <div v-if="n.Health" class="mt-3 d-flex flex-wrap ga-2">
+        <v-chip size="small" :color="n.Health.Running ? 'success' : 'default'">
+          sing-box · {{ n.Health.Running ? t('运行中','Running') : t('已停止','Stopped') }}
+        </v-chip>
+        <v-chip v-if="n.Health.Running" size="small" :color="n.Health.StatsOK ? 'success' : 'error'">
+          {{ n.Health.StatsOK ? t('统计正常','Stats OK') : t('采集失败','Stats unavailable') }}
+        </v-chip>
+        <v-chip size="small" :color="n.Health.ProbeMS < 0 ? 'error' : 'default'">
+          {{ t('出口 HTTPS','Egress HTTPS') }} · {{ n.Health.ProbeMS > 0 ? n.Health.ProbeMS+' ms' : n.Health.ProbeMS < 0 ? t('失败','Failed') : t('未配置','Off') }}
+        </v-chip>
+        <v-chip v-if="n.Health.CertError || n.Health.Expires" size="small"
+          :color="n.Health.CertError || n.Health.Expires*1000-Date.now()<14*86400000 ? 'warning' : 'default'">
+          {{ n.Health.CertError ? t('证书或重载异常','Certificate or reload error') : t('证书到期','TLS expiry')+' '+new Date(n.Health.Expires*1000).toLocaleDateString() }}
+        </v-chip>
+      </div>
+      <div v-if="!online(n) && n.Health" class="text-caption">{{ t('离线，以上为最后一次上报','Offline, last reported values') }}</div>
+      <details class="mt-3" v-if="Object.keys(n.Usage).length">
+        <summary>{{ t('节点累计流量','Node lifetime usage') }} · ↑ {{ bytes(sum(n,'Up')) }} ↓ {{ bytes(sum(n,'Down')) }}</summary>
+        <v-table density="compact">
+          <thead><tr><th>{{ t('用户','Client') }}</th><th>{{ t('上传','Upload') }}</th><th>{{ t('下载','Download') }}</th></tr></thead>
+          <tbody><tr v-for="(u,id) in n.Usage" :key="id">
+            <td>{{ clients.find(c=>c.id===Number(id))?.name ?? '#'+id }}</td><td>{{ bytes(u.Up) }}</td><td>{{ bytes(u.Down) }}</td>
+          </tr></tbody>
+        </v-table>
+      </details>
     </v-card>
     <v-dialog v-model="editing" max-width="680" :persistent="busy">
       <v-card class="pa-5">
@@ -66,7 +91,14 @@ import { locale } from '@/locales'
 const t=(zh:string,en:string)=>locale.startsWith('zh')?zh:en
 const protocols=['RealityClients','HYClients'] as const
 interface Spec { Name:string; Host:string; SNI:string; RealityPort:number; HYPort:number; Enabled:boolean; RealityClients:number[]; HYClients:number[] }
-interface Row { ID:number; Generation:number; Spec:Spec; Seen:number; Failure:string; Ready:boolean; Applied:string; Desired:string }
+type Health={Running:boolean;StatsOK:boolean;CertError:boolean;ProbeMS:number;Expires:number}
+type Traffic={Up:number;Down:number}
+function sum(n:Row,key:keyof Traffic){return Object.values(n.Usage).reduce((a,v)=>a+v[key],0)}
+function bytes(value:number){
+  const i=Math.min(5,Math.floor(Math.log2(Math.max(1,value))/10))
+  return (value/1024**i).toFixed(i?2:0)+' '+['B','KiB','MiB','GiB','TiB','PiB'][i]
+}
+interface Row { Health:Health|null;Usage:Record<string,Traffic>; ID:number; Generation:number; Spec:Spec; Seen:number; Failure:string; Ready:boolean; Applied:string; Desired:string }
 type Client={id:number;name:string}
 const blank=():Spec=>({Name:'',Host:'',SNI:'www.microsoft.com',RealityPort:47867,HYPort:443,Enabled:true,RealityClients:[],HYClients:[]})
 const nodes=ref<Row[]>([]), clients=ref<Client[]>([]), draft=ref(blank()), current=ref<Row>()
