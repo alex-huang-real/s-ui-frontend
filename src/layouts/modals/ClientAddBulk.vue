@@ -137,7 +137,8 @@
           </v-row>
           <v-row>
             <v-col>
-              <v-select
+              <AccessPicker v-if="catalog" v-model="grantKeys" :catalog="catalog" bulk />
+              <v-select v-else
                 v-model="bulkData.clientInbounds"
                 :items="inboundTags"
                 :label="$t('client.inboundTags')"
@@ -158,6 +159,7 @@
           </v-row>
         </v-container>
       </v-card-text>
+      <v-alert v-if="accessError" type="error" variant="tonal">{{ locale.startsWith('zh') ? '授权加载失败，请重新打开。' : 'Access unavailable. Reopen this dialog.' }}</v-alert>
       <v-card-actions>
         <v-spacer />
         <v-btn
@@ -171,6 +173,7 @@
           color="primary"
           variant="tonal"
           :loading="loading"
+          :disabled="!accessReady"
           @click="saveChanges"
         >
           {{ $t('actions.save') }}
@@ -181,11 +184,14 @@
 </template>
 
 <script lang="ts">
+import AccessPicker from '@/components/AccessPicker.vue'
+import HttpUtils from '@/plugins/httputil'
+import { type AccessCatalog } from '@/types/access'
 import DatePick from '@/components/DateTime.vue'
 import { push } from 'notivue'
 import RandomUtil from '@/plugins/randomUtil'
 import { Client, createClient, randomConfigs } from '@/types/clients'
-import { i18n } from '@/locales'
+import { i18n, locale } from '@/locales'
 import Data from '@/store/modules/data'
 import type { PropType } from 'vue'
 
@@ -204,7 +210,7 @@ interface PatternToken {
 type PatternPart = string | PatternToken
 
 export default {
-  components: { DatePick },
+  components: { DatePick, AccessPicker },
   props: {
     visible: { type: Boolean, required: true },
     inboundTags: { type: Array as PropType<InboundTag[]>, required: true },
@@ -231,13 +237,31 @@ export default {
         { title: i18n.global.t("bulk.order"), value: "order" },
       ],
       loading: false,
+      catalog: null as AccessCatalog | null,
+      grantKeys: [] as string[],
+      request: 0,
+      locale,
+      accessError: false,
+      accessReady: false,
     }
   },
   computed: {},
   watch: {
-    visible(newValue) {
+    async visible(newValue) {
+      const seq = ++this.request
+      this.catalog = null
+      this.accessError = false
+      this.accessReady = false
+      this.grantKeys = []
       if (newValue) {
         this.resetData()
+        try {
+          const result = await HttpUtils.get<{ access?: AccessCatalog }>('api/nodes')
+          if (seq !== this.request) return
+          if (!result.success) { this.accessError = true; return }
+          this.catalog = result.obj?.access ?? null
+          this.accessReady = true
+        } catch { if (seq === this.request) this.accessError = true }
       }
     },
   },
@@ -261,6 +285,7 @@ export default {
       this.$emit('close')
     },
     async saveChanges() {
+      if (!this.accessReady) return
       if (!this.$props.visible) return
       if (this.bulkData.name.findIndex(n => typeof(n) == 'object') == -1) {
         push.error(i18n.global.t('error.dplData'))
@@ -290,7 +315,9 @@ export default {
       // Check duplicate names
       const isDuplicateName = Data().checkBulkClientNames(this.clients.map(c => c.name))
       if (isDuplicateName) return
-      const success = await Data().save("clients", "addbulk", this.clients)
+      const success = await Data().save("clients", "addbulk", this.catalog
+        ? this.clients.map(c => ({ ...c, grantKeys: this.grantKeys, grantVersion: this.catalog!.Version }))
+        : this.clients)
       if (success) this.closeModal()
       this.loading = false
     },

@@ -75,7 +75,8 @@
                   cols="12"
                   sm="8"
                 >
-                  <v-select
+                  <AccessPicker v-if="catalog" v-model="grantKeys" :catalog="catalog" bulk />
+                  <v-select v-else
                     v-model="editData.inboundTags"
                     :items="inboundTags"
                     :label="$t('client.inboundTags')"
@@ -95,6 +96,7 @@
           />
         </v-container>
       </v-card-text>
+      <v-alert v-if="accessError" type="error" variant="tonal">{{ locale.startsWith('zh') ? '授权加载失败，请重新打开。' : 'Access unavailable. Reopen this dialog.' }}</v-alert>
       <v-card-actions>
         <v-spacer />
         <v-btn
@@ -108,7 +110,7 @@
           color="primary"
           variant="tonal"
           :loading="loading"
-          :disabled="selectedClients.model != 'all' && selectedClients.values.length == 0"
+          :disabled="!accessReady || selectedClients.model != 'all' && selectedClients.values.length == 0"
           @click="saveChanges"
         >
           {{ $t('actions.save') }}
@@ -119,8 +121,11 @@
 </template>
 
 <script lang="ts">
+import AccessPicker from '@/components/AccessPicker.vue'
+import HttpUtils from '@/plugins/httputil'
+import { changeKeys, type AccessCatalog } from '@/types/access'
 import Users from '@/components/Users.vue'
-import { i18n } from '@/locales'
+import { i18n, locale } from '@/locales'
 import Data from '@/store/modules/data';
 import { Client } from '@/types/clients';
 import type { PropType } from 'vue'
@@ -132,7 +137,7 @@ interface InboundTag {
 }
 
 export default {
-  components: { Users },
+  components: { Users, AccessPicker },
   props: {
     visible: { type: Boolean, required: true },
     clients: { type: Array as PropType<Client[]>, required: true },
@@ -142,6 +147,12 @@ export default {
   data() {
     return {
       loading: false,
+      catalog: null as AccessCatalog | null,
+      grantKeys: [] as string[],
+      request: 0,
+      locale,
+      accessError: false,
+      accessReady: false,
       actionMode: 'change_limits',
       actionModes: [
         { title: i18n.global.t('bulk.changeLimits'), value: 'change_limits' },
@@ -163,16 +174,29 @@ export default {
     }
   },
   watch: {
-    visible(newVal) {
+    async visible(newVal) {
+      const seq = ++this.request
+      this.catalog = null
+      this.accessError = false
+      this.accessReady = false
+      this.grantKeys = []
       if (newVal) {
         this.actionMode = 'change_limits'
         this.editData = { enable: true, addDays: 0, addVolume: 0, inboundTags: [] }
         this.selectedClients = { model: 'none', values: [] }
+        try {
+          const result = await HttpUtils.get<{ access?: AccessCatalog }>('api/nodes')
+          if (seq !== this.request) return
+          if (!result.success) { this.accessError = true; return }
+          this.catalog = result.obj?.access ?? null
+          this.accessReady = true
+        } catch { if (seq === this.request) this.accessError = true }
       }
     },
   },
   methods: {
     onActionChange() {
+      this.grantKeys = []
       this.editData.inboundTags = []
     },
     closeModal() {
@@ -193,6 +217,7 @@ export default {
       }
     },
     async saveChanges() {
+      if (!this.accessReady) return
       this.loading = true
       // Deep copies. getTargetClients returns the store's own objects, so the
       // edits below were applied to the live list the moment they were typed:
@@ -232,7 +257,12 @@ export default {
           return
         }
       }
-      const success = await Data().save("clients", 'editbulk', targetClients)
+      const success = await Data().save("clients", 'editbulk', this.catalog
+        ? targetClients.map(c => ({
+          ...c, grantVersion: this.catalog!.Version,
+          grantKeys: changeKeys(this.catalog!.Selected[c.id!] ?? [], this.actionMode, this.grantKeys),
+        }))
+        : targetClients)
       if (success) this.closeModal()
       this.loading = false
     },

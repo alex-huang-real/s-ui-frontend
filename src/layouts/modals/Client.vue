@@ -254,7 +254,8 @@
                   </div>
                 </v-col>
               </v-row>
-              <v-row>
+              <AccessPicker v-if="catalog" v-model="grantKeys" :catalog="catalog" :original="catalog.Selected[id]" />
+              <v-row v-else>
                 <v-col>
                   <v-select
                     v-model="clientInbounds"
@@ -280,7 +281,7 @@
                 {{ zh ? '授权信息加载失败，请重新打开用户编辑窗口。' : 'Could not load access. Reopen the client editor.' }}
               </v-alert>
               <v-select
-                v-else-if="grants.length"
+                v-else-if="!catalog && grants.length"
                 v-model="selectedNodes"
                 class="mt-4"
                 :items="nodeItems"
@@ -461,6 +462,8 @@
 
 <script lang="ts">
 import { createClient, randomConfigs, updateConfigs, Link, shuffleConfigs } from '@/types/clients'
+import AccessPicker from '@/components/AccessPicker.vue'
+import type { AccessCatalog } from '@/types/access'
 import DatePick from '@/components/DateTime.vue'
 import { HumanReadable } from '@/plugins/utils'
 import Data from '@/store/modules/data'
@@ -480,7 +483,7 @@ interface InboundTag {
 }
 
 export default {
-  components: { DatePick },
+  components: { DatePick, AccessPicker },
   props: {
     visible: { type: Boolean, required: true },
     id: { type: Number, required: true },
@@ -491,6 +494,9 @@ export default {
   data() {
     return {
       zh: locale.startsWith('zh'),
+      catalog: null as AccessCatalog | null,
+      grantKeys: [] as string[],
+      usageResetRequested: false,
       grants: [] as GrantRow[],
       selectedNodes: [] as number[],
       initialProtocols: { reality: false, hy2: false },
@@ -618,13 +624,14 @@ export default {
       const seq = ++this.loadSeq
       this.loading = true
       this.grantError = false
+      this.catalog = null
+      this.grantKeys = []
+      this.usageResetRequested = false
       this.grants = []
       this.tab = "t1"
       try {
-        const [user, result] = await Promise.all([
-          id > 0 ? Data().loadClients(id) : Promise.resolve(createClient()),
-          HttpUtils.get<{nodes: AssignmentNode[]}>('api/nodes')
-        ])
+        const result = await HttpUtils.get<{nodes: AssignmentNode[]; access?: AccessCatalog}>('api/nodes')
+        const user = id > 0 ? await Data().loadClients(id) : createClient()
         if (seq !== this.loadSeq || id !== this.id || !this.visible) return
         if (!result.success || !Array.isArray(result.obj?.nodes) || (id > 0 && user.id !== id)) {
           this.grantError = true
@@ -636,6 +643,8 @@ export default {
         this.links = this.client.links?.filter(l => l.type === 'local') ?? []
         this.extLinks = this.client.links?.filter(l => l.type === 'external') ?? []
         this.subLinks = this.client.links?.filter(l => l.type === 'sub') ?? []
+        this.catalog = result.obj.access ?? null
+        this.grantKeys = [...(this.catalog?.Selected[id] ?? [])]
         this.grants = grantsFor(result.obj.nodes, id)
         this.initialProtocols = this.remoteProtocols
         this.selectedNodes = this.grants.filter(r => r.reality || r.hy2).map(r => r.id)
@@ -654,7 +663,7 @@ export default {
     async saveChanges() {
       if (!this.visible || this.loading || this.grantError || (this.id > 0 && this.client.id !== this.id)) return
       const remoteAccess = changedGrants(this.effectiveGrants)
-      if (this.id > 0 && remoteAccess.length && this.beforeEdit === this.formSnapshot()) {
+      if (!this.catalog && this.id > 0 && remoteAccess.length && this.beforeEdit === this.formSnapshot()) {
         this.loading = true
         try {
           if (await Data().save('clients', 'edit', {id:this.id, remoteOnly:true, remoteAccess})) this.closeModal()
@@ -674,7 +683,7 @@ export default {
       this.client.links = [
                         ...this.extLinks.filter(l => l.uri != ''),
                         ...this.subLinks.filter(l => l.uri != '')]
-      const success = await Data().save("clients", this.$props.id == 0 ? "new" : "edit", { ...this.client, remoteAccess })
+      const success = await Data().save("clients", this.$props.id == 0 ? "new" : "edit", { ...this.client, ...(this.catalog ? { grantKeys: this.grantKeys, grantVersion: this.catalog.Version, resetUsage: this.usageResetRequested } : { remoteAccess }) })
       if (success) this.closeModal()
       this.loading = false
     },
@@ -694,6 +703,7 @@ export default {
       shuffleConfigs(this.clientConfig, k)
     },
     resetUsage(){
+      this.usageResetRequested = true
       this.client.totalUp = (this.client.totalUp ?? 0) + this.client.up
       this.client.totalDown = (this.client.totalDown ?? 0) + this.client.down
       this.client.up = 0
