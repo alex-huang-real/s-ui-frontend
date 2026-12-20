@@ -53,6 +53,18 @@
                 hide-details
               />
             </v-col>
+            <v-col
+              cols="12"
+              sm="6"
+              md="4"
+            >
+              <v-select
+                v-model="inbound.node_id"
+                hide-details
+                :label="nodeLabel"
+                :items="nodeItems"
+              />
+            </v-col>
           </v-row>
           <v-tabs
             v-if="HasInData.includes(inbound.type)"
@@ -261,6 +273,9 @@ import Transport from '@/components/Transport.vue'
 import AddrVue from '@/components/Addr.vue'
 import OutJsonVue from '@/components/OutJson.vue'
 import Data from '@/store/modules/data'
+import HttpUtils from '@/plugins/httputil'
+import { locale } from '@/locales'
+interface NodeOption { ID: number; Name?: string; Host?: string; Spec?: { Name?: string; Host?: string } | null }
 export default {
   components: {
     DocLink,
@@ -281,6 +296,7 @@ export default {
       title: "add",
       loading: false,
       side: "s",
+      nodes: [] as NodeOption[],
       inTypes: InTypes,
       inboundWithUsers: ['mixed', 'socks', 'http', 'shadowsocks', 'vmess', 'trojan', 'naive', 'hysteria', 'shadowtls', 'tuic', 'hysteria2', 'vless', 'anytls', 'snell'],
       initUsers: {
@@ -337,6 +353,23 @@ export default {
     clients() {
       return Data().clients?? []
     },
+    nodeLabel() {
+      return locale.startsWith('zh') ? '所属服务器' : 'Node'
+    },
+    nodeItems() {
+      const localLabel = locale.startsWith('zh') ? '本机 / 默认' : 'Local / Default'
+      return [
+        { title: localLabel, value: 0 },
+        ...this.nodes.map(n => ({
+          title: n.Name || n.Spec?.Name || `#${n.ID}`,
+          value: n.ID,
+        })),
+      ]
+    },
+    selectedNodeHost() {
+      const found = this.nodes.find(n => n.ID === (this.inbound.node_id ?? 0))
+      return found?.Host || found?.Spec?.Host || ''
+    },
     hasUser() {
       if (this.$props.id > 0) return false
       if (!this.inboundWithUsers.includes(this.inbound.type)) return false
@@ -354,23 +387,35 @@ export default {
     },
   },
   methods: {
+    async loadNodes() {
+      try {
+        const r = await HttpUtils.get<{ nodes: NodeOption[] }>('api/nodes')
+        if (r.success && Array.isArray(r.obj?.nodes)) {
+          this.nodes = r.obj.nodes
+        }
+      } catch {
+        this.nodes = []
+      }
+    },
     async loadData(id: number) {
       this.loading = true
       const inboundArray = await Data().loadInbounds([id])
       this.inbound = inboundArray[0]
+      if (this.inbound.node_id == null) this.inbound.node_id = 0
       if (this.HasInData.includes(this.inbound.type) && this.inbound.out_json == null) {
         this.inbound.out_json = {}
       }
       this.loading = false
     },
     updateData(id: number) {
+      void this.loadNodes()
       if (id > 0) {
         this.loadData(id)
         this.title = "edit"
       }
       else {
         const port = RandomUtil.randomIntRange(10000, 60000)
-        this.inbound = createInbound("direct",{ id: 0, tag: "direct-"+port ,listen: "::", listen_port: port })
+        this.inbound = createInbound("direct",{ id: 0, node_id: 0, tag: "direct-"+port ,listen: "::", listen_port: port })
         if (this.HasInData.includes(this.inbound.type)){
           this.inbound.addrs = []
           this.inbound.out_json = {}
@@ -397,8 +442,8 @@ export default {
       // Use previous data. Types that do not listen must not carry the listen
       // settings over, sing-box rejects them as unknown fields.
       const prevConfig = noListen
-        ? { id: this.inbound.id, tag: tag }
-        : { id: this.inbound.id, tag: tag, listen: this.inbound.listen?? "::", listen_port: this.inbound.listen_port }
+        ? { id: this.inbound.id, node_id: this.inbound.node_id ?? 0, tag: tag }
+        : { id: this.inbound.id, node_id: this.inbound.node_id ?? 0, tag: tag, listen: this.inbound.listen?? "::", listen_port: this.inbound.listen_port }
       this.inbound = createInbound(this.inbound.type, prevConfig)
       if (this.HasInData.includes(this.inbound.type)){
         this.inbound.addrs = []
@@ -410,7 +455,7 @@ export default {
       this.side = "s"
     },
     add_addr() {
-      this.inbound.addrs?.push(<Addr>{ server: location.hostname, server_port: this.inbound.listen_port })
+      this.inbound.addrs?.push(<Addr>{ server: this.selectedNodeHost || location.hostname, server_port: this.inbound.listen_port })
     },
     closeModal() {
       this.updateData(0) // reset

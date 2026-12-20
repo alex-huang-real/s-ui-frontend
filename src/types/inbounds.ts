@@ -54,6 +54,7 @@ export interface Listen {
 
 interface InboundBasics extends Listen {
   id: number
+  node_id?: number
   type: InType
   tag: string
   // Absent means enabled; a disabled inbound is kept but not run

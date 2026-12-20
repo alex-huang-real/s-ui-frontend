@@ -69,6 +69,12 @@
           </v-row>
         </v-card-subtitle>
         <v-card-text>
+          <v-row v-if="item.node_id > 0">
+            <v-col>{{ nodeLabel }}</v-col>
+            <v-col>
+              {{ nodeName(item.node_id) }}
+            </v-col>
+          </v-row>
           <v-row>
             <v-col>{{ $t('in.addr') }}</v-col>
             <v-col>
@@ -229,10 +235,26 @@ import Data from '@/store/modules/data'
 import InboundVue from '@/layouts/modals/Inbound.vue'
 import Stats from '@/layouts/modals/Stats.vue'
 import Sessions from '@/layouts/modals/Sessions.vue'
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { createInbound, Inbound } from '@/types/inbounds'
 import { tls } from '@/types/tls'
 import RandomUtil from '@/plugins/randomUtil'
+import HttpUtils from '@/plugins/httputil'
+import { locale } from '@/locales'
+
+const nodeLabel = computed(() => locale.startsWith('zh') ? '服务器' : 'Node')
+const nodeNames = ref<Record<number, string>>({})
+const nodeName = (id: number) => nodeNames.value[id] || `#${id}`
+onMounted(async () => {
+  try {
+    const r = await HttpUtils.get<{ nodes: { ID: number; Name?: string; Spec?: { Name?: string } | null }[] }>('api/nodes')
+    if (r.success && Array.isArray(r.obj?.nodes)) {
+      const map: Record<number, string> = {}
+      for (const n of r.obj.nodes) map[n.ID] = n.Name || n.Spec?.Name || `#${n.ID}`
+      nodeNames.value = map
+    }
+  } catch { /* ignore */ }
+})
 
 const inbounds = computed((): Inbound[] => {
   return <Inbound[]> Data().inbounds

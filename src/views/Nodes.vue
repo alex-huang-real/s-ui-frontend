@@ -92,10 +92,10 @@
         <div class="server"><v-icon size="26">mdi-server-network</v-icon></div>
         <div class="nodeName">
           <div class="line">
-            <h3>{{ n.Spec.Name }}</h3>
+            <h3>{{ nodeName(n) }}</h3>
             <span class="state" :class="tone(n)">{{ status(n) }}</span>
           </div>
-          <div class="muted hostname">{{ n.Spec.Host }}</div>
+          <div class="muted hostname">{{ nodeHost(n) || t('未绑定域名/IP','No bound domain/IP') }}</div>
         </div>
         <v-spacer />
         <v-btn variant="text" color="primary" :disabled="busy" @click="edit(n)" class="edit">
@@ -107,8 +107,8 @@
           </template>
           <v-list density="compact">
             <v-list-item prepend-icon="mdi-key-outline" :disabled="busy" @click="confirmAction(n,'rotate')" :title="t('轮换令牌','Rotate token')" />
-            <v-list-item prepend-icon="mdi-delete-outline" base-color="error" :disabled="busy || n.Spec.Enabled || !n.Ready"
-              :title="t('移除服务器','Delete node')" :subtitle="n.Spec.Enabled || !n.Ready ? t('请先停用并等待同步','Disable and wait for sync') : undefined"
+            <v-list-item prepend-icon="mdi-delete-outline" base-color="error" :disabled="busy || nodeEnabled(n) || (!!n.Spec && !n.Ready)"
+              :title="t('移除服务器','Delete node')" :subtitle="nodeEnabled(n) || (!!n.Spec && !n.Ready) ? t('请先停用并等待同步','Disable and wait for sync') : undefined"
               @click="confirmAction(n,'delete')" />
           </v-list>
         </v-menu>
@@ -130,13 +130,22 @@
           <div class="metric compact" :class="certTone(n)">{{ n.Health?.CertError ? t('重载异常','Reload error') : n.Health?.Expires ? date(n.Health.Expires) : '—' }}</div>
         </div>
       </section>
-      <div class="protocols">
+      <div v-if="n.Spec" class="protocols">
         <div v-for="p in protocols" :key="p.port" class="protocol">
           <v-icon size="20" color="primary">{{ p.icon }}</v-icon>
           <b>{{ p.name }}</b>
           <span class="muted port">{{ p.transport }} {{ n.Spec[p.port] }}</span>
           <v-spacer />
           <span class="assigned"><v-icon size="17">mdi-account-outline</v-icon>{{ n.Spec[p.users].length }} {{ t('人','users') }}</span>
+        </div>
+      </div>
+      <div v-else class="protocols">
+        <div class="protocol">
+          <v-icon size="20" color="primary">mdi-router-network</v-icon>
+          <b>{{ t('已绑定入站','Bound inbounds') }}</b>
+          <span class="muted port">{{ n.InboundCount ?? 0 }}</span>
+          <v-spacer />
+          <v-btn size="small" variant="text" color="primary" to="/inbounds">{{ t('前往入站管理','Manage inbounds') }}</v-btn>
         </div>
       </div>
       <footer>
@@ -184,18 +193,13 @@
         </v-card-actions>
       </v-card>
     </v-dialog>
-    <v-dialog v-model="editing" max-width="680" :persistent="busy">
+    <v-dialog v-model="editing" max-width="520" :persistent="busy">
       <v-card class="pa-6" rounded="xl">
-        <h3 class="mb-4">{{ t('远程服务器设置','Node settings') }}</h3>
+        <h3 class="mb-4">{{ current ? t('编辑服务器','Edit node') : t('添加服务器','Add node') }}</h3>
         <v-alert v-if="error" type="error" class="mb-3">{{ error }}</v-alert>
-        <v-text-field v-model.trim="draft.Name" :label="t('名称（英文、数字、横线、下划线）','Name (letters, numbers, - and _)')" />
-        <v-text-field v-model.trim="draft.Host" :label="t('服务器域名（与 HY2 证书一致）或 IPv4','Node hostname (HY2 certificate name) or IPv4')" />
-        <v-text-field v-model.trim="draft.SNI" label="Reality SNI" />
-        <v-row>
-          <v-col><v-text-field v-model.number="draft.RealityPort" type="number" label="Reality TCP" /></v-col>
-          <v-col><v-text-field v-model.number="draft.HYPort" type="number" label="Hysteria2 UDP" /></v-col>
-        </v-row>
-        <p class="text-caption">{{ t('协议授权请前往「用户管理」编辑用户。','Manage protocol access in the client editor.') }}</p>
+        <v-text-field v-model.trim="draft.Name" :label="t('服务器名称','Node name')" maxlength="48" />
+        <v-text-field v-model.trim="draft.Host" :label="t('绑定域名或 IP（可选，供入站继承）','Bound domain or IP (optional, inherited by inbounds)')" />
+        <p class="text-caption mb-2">{{ t('协议、端口与证书请在「入站管理」中配置并绑定到此服务器。','Configure protocols, ports, and TLS in Inbound Management and bind them to this node.') }}</p>
         <v-switch v-model="draft.Enabled" color="primary" :label="t('启用服务器','Enable node')" hide-details />
         <p class="text-caption">{{ t('停用后立即隐藏订阅链接。Agent 确认停用前，已下载的链接仍可能可用。','Disabling hides links immediately. Existing links can still work until the agent confirms the change.') }}</p>
         <v-card-actions>
@@ -204,13 +208,33 @@
         </v-card-actions>
       </v-card>
     </v-dialog>
-    <v-dialog :model-value="!!token" persistent max-width="650">
+    <v-dialog :model-value="!!token" persistent max-width="680">
       <v-card class="pa-6" rounded="xl">
         <h3>{{ t('连接 Agent','Connect agent') }}</h3>
-        <p class="my-4">{{ t('令牌仅显示一次。请写入备用机的令牌文件，权限设为 0600。','Shown once. Store the token on the agent host with mode 0600.') }}</p>
-        <v-text-field readonly :model-value="endpoint" label="--panel" />
+        <p class="my-3">{{ t('令牌仅显示一次。在目标机器执行下方命令完成注册（自动写入 token、agent.env 并启动服务）。','Shown once. Run the command below on the agent host to register (writes token, agent.env, and starts the service).') }}</p>
+        <v-btn-toggle v-model="connectMode" mandatory density="compact" color="primary" class="mb-4">
+          <v-btn value="remote">{{ t('远端 HTTPS','Remote HTTPS') }}</v-btn>
+          <v-btn value="socket">{{ t('同机 Unix Socket','Same-host Socket') }}</v-btn>
+        </v-btn-toggle>
+        <v-textarea
+          readonly
+          auto-grow
+          rows="2"
+          variant="outlined"
+          :model-value="registerCmd"
+          :label="t('一键注册命令','Register command')"
+          append-inner-icon="mdi-content-copy"
+          @click:append-inner="copyText(registerCmd)"
+        />
+        <v-text-field readonly :model-value="connectMode==='socket' ? '/run/s-ui/agent.sock' : endpoint" :label="connectMode==='socket' ? '--panel-socket' : '--panel'" />
         <v-text-field readonly :model-value="token" label="Token" />
-        <v-btn color="primary" @click="token=''">{{ t('已保存令牌','Token saved') }}</v-btn>
+        <v-card-actions class="px-0">
+          <v-btn variant="tonal" prepend-icon="mdi-content-copy" @click="copyText(registerCmd)">
+            {{ copied ? t('已复制','Copied') : t('复制命令','Copy command') }}
+          </v-btn>
+          <v-spacer />
+          <v-btn color="primary" @click="token=''">{{ t('已保存令牌','Token saved') }}</v-btn>
+        </v-card-actions>
       </v-card>
     </v-dialog>
   </v-container>
@@ -223,8 +247,8 @@ import HttpUtils from '@/plugins/httputil'
 import { locale } from '@/locales'
 
 const t=(zh:string,en:string)=>locale.startsWith('zh')?zh:en
-interface NodeSettings { Name:string; Host:string; SNI:string; RealityPort:number; HYPort:number; Enabled:boolean }
-interface Spec extends NodeSettings { RealityClients:number[]; HYClients:number[] }
+interface NodeSettings { Name:string; Host:string; Enabled:boolean }
+interface Spec extends NodeSettings { SNI:string; RealityPort:number; HYPort:number; RealityClients:number[]; HYClients:number[] }
 type Health={Running:boolean;StatsOK:boolean;CertError:boolean;ProbeMS:number;Expires:number}
 type Traffic={Up:number;Down:number}
 interface LocalInbound { id:number; tag:string; type:string; enable:boolean }
@@ -234,13 +258,27 @@ function bytes(value:number){
   const i=Math.min(5,Math.floor(Math.log2(Math.max(1,value))/10))
   return (value/1024**i).toFixed(i?2:0)+' '+['B','KiB','MiB','GiB','TiB','PiB'][i]
 }
-interface Row { Health:Health|null;Usage:Record<string,Traffic>; ID:number; Generation:number; Spec:Spec; Seen:number; Failure:string; Ready:boolean; Applied:string; Desired:string }
+interface Row { Health:Health|null;Usage:Record<string,Traffic>; ID:number; Name?:string; Host?:string; Enabled?:boolean; InboundCount?:number; Generation:number; Spec:Spec|null; Seen:number; Failure:string; Ready:boolean; Applied:string; Desired:string }
 type Client={id:number;name:string}
-const blank=():NodeSettings=>({Name:'',Host:'',SNI:'www.microsoft.com',RealityPort:47867,HYPort:443,Enabled:true})
+const blank=():NodeSettings=>({Name:'',Host:'',Enabled:true})
+const nodeName=(n:Row)=>n.Name||n.Spec?.Name||''
+const nodeHost=(n:Row)=>n.Host||n.Spec?.Host||''
+const nodeEnabled=(n:Row)=>typeof n.Enabled==='boolean'?n.Enabled:!!n.Spec?.Enabled
 const nodes=ref<Row[]>([]), local=ref<LocalStatus|null>(null), clients=ref<Client[]>([]), draft=ref(blank()), current=ref<Row>()
 const localExpanded=ref(false), editingLocal=ref(false), localNameDraft=ref('')
 const busy=ref(false), loading=ref(false),editing=ref(false),error=ref(''),token=ref('')
+const connectMode=ref<'remote'|'socket'>('remote'), copied=ref(false)
 const endpoint=new URL('agent/sync',document.baseURI).href
+const registerCmd=computed(()=>connectMode.value==='socket'
+  ? `sudo s-ui-agent register -panel-socket /run/s-ui/agent.sock -token ${token.value} -start`
+  : `sudo s-ui-agent register -panel ${endpoint} -token ${token.value} -start`)
+async function copyText(text:string){
+  try {
+    await navigator.clipboard.writeText(text)
+    copied.value=true
+    setTimeout(()=>{copied.value=false},1500)
+  } catch { /* ignore */ }
+}
 const online=(n:Row)=>Date.now()/1000-n.Seen<90
 const onlineCount=computed(()=>nodes.value.filter(online).length+(local.value?.running?1:0))
 const totalCount=computed(()=>nodes.value.length+(local.value?1:0))
@@ -284,14 +322,14 @@ function certTone(n:Row){
 function tone(n:Row){
   if(n.Failure || (n.Seen && !online(n)))return 'text-error'
   if(!n.Ready || !n.Seen)return 'text-warning'
-  return n.Spec.Enabled?'good':'muted'
+  return nodeEnabled(n)?'good':'muted'
 }
 function status(n:Row){
   if(n.Failure)return n.Failure==='rollback failed'?t('回滚失败','Rollback failed'):t('应用失败','Apply failed')
   if(!n.Seen)return t('等待连接','Not connected')
   if(!online(n))return t('离线','Offline')
   if(!n.Ready)return t('待同步','Pending')
-  return n.Spec.Enabled?t('已同步','Synced'):t('已停用','Disabled')
+  return nodeEnabled(n)?t('已同步','Synced'):t('已停用','Disabled')
 }
 async function load(){
   if(loading.value)return
@@ -322,8 +360,7 @@ function edit(n?:Row){
   current.value=n
   draft.value=blank()
   if(n){
-    const {Name,Host,SNI,RealityPort,HYPort,Enabled}=n.Spec
-    draft.value={Name,Host,SNI,RealityPort,HYPort,Enabled}
+    draft.value={Name:nodeName(n),Host:nodeHost(n),Enabled:nodeEnabled(n)}
   }
   editing.value=true
 }
