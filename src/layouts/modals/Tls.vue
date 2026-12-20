@@ -119,6 +119,18 @@
                 md="4"
               >
                 <v-select
+                  v-model="tls.cert_source"
+                  hide-details
+                  :label="certSourceLabel"
+                  :items="certSourceItems"
+                />
+              </v-col>
+              <v-col
+                cols="12"
+                sm="6"
+                md="4"
+              >
+                <v-select
                   v-model="inTls.certificate_provider"
                   hide-details
                   :label="$t('tls.provider.title')"
@@ -129,6 +141,12 @@
                 />
               </v-col>
             </v-row>
+            <p
+              v-if="tls.cert_source === 'managed'"
+              class="text-caption text-medium-emphasis mt-1 mb-2"
+            >
+              {{ managedCertHint }}
+            </p>
             <v-row v-if="inTls.certificate_provider == undefined">
               <v-col>
                 <v-btn-toggle
@@ -925,6 +943,21 @@ export default {
       get(): boolean { return this.inTls.store != undefined },
       set(v:boolean) { this.inTls.store = v ? 'mozilla' : undefined }
     },
+    certSourceLabel(): string {
+      return this.$i18n.locale.startsWith('zh') ? '证书来源' : 'Certificate source'
+    },
+    certSourceItems() {
+      const zh = this.$i18n.locale.startsWith('zh')
+      return [
+        { title: zh ? '节点本地文件（默认）' : 'Node local files (default)', value: 'local' },
+        { title: zh ? '面板托管下发' : 'Panel-managed push', value: 'managed' },
+      ]
+    },
+    managedCertHint(): string {
+      return this.$i18n.locale.startsWith('zh')
+        ? '面板会通过 fleet v2 将此处配置的证书与私钥安全下发给支持的节点（无需在节点配置 -cert/-key）。'
+        : 'The panel pushes this certificate and key to capable nodes over fleet v2 (no node -cert/-key required).'
+    },
     optionKtls: {
       get(): boolean { return this.inTls.kernel_tx != undefined || this.inTls.kernel_rx != undefined },
       set(v:boolean) {
@@ -975,6 +1008,7 @@ export default {
       if (id > 0) {
         const newData = <tls>JSON.parse(this.$props.data)
         this.tls = newData
+        if (!this.tls.cert_source) this.tls.cert_source = 'local'
         if (this.tls.server == null) this.tls.server = { enabled: true }
         if (this.tls.client == null) this.tls.client = {}
         this.tlsType = newData.server?.reality == undefined ? 0 : 1
@@ -987,7 +1021,7 @@ export default {
         this.title = "edit"
       }
       else {
-        this.tls = <tls>{ id: 0, name: '', server: {enabled: true}, client: {} }
+        this.tls = <tls>{ id: 0, name: '', cert_source: 'local', server: {enabled: true}, client: {} }
         this.tlsType = 0
         this.usePath = 0
         this.useClientPath = 0

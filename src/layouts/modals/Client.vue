@@ -255,28 +255,53 @@
                 </v-col>
               </v-row>
               <AccessPicker v-if="catalog" v-model="grantKeys" :catalog="catalog" :original="catalog.Selected[id]" />
-              <v-row v-else>
-                <v-col>
-                  <v-select
-                    v-model="clientInbounds"
-                    :items="inboundTags"
-                    :label="$t('client.inboundTags')"
-                    clearable
-                    multiple
-                    chips
-                    hide-details
-                  >
-                    <template #append>
-                      <v-icon
-                        v-tooltip:top="$t('all')"
-                        :aria-label="$t('all')"
-                        icon="mdi-set-all"
-                        @click="setAllInbounds"
-                      />
-                    </template>
-                  </v-select>
-                </v-col>
-              </v-row>
+              <template v-else>
+                <div v-if="groupedInbounds.length" class="mt-3">
+                  <div class="d-flex align-center mb-2">
+                    <span class="text-subtitle-2">{{ $t('client.inboundTags') }}</span>
+                    <v-spacer />
+                    <v-btn size="small" variant="text" @click="setAllInbounds">{{ $t('all') }}</v-btn>
+                  </div>
+                  <div v-for="group in groupedInbounds" :key="group.key" class="d-flex flex-wrap align-center ga-2 py-2 border-b">
+                    <strong class="mr-2">{{ group.name }}</strong>
+                    <v-chip
+                      v-for="item in group.items"
+                      :key="item.value"
+                      filter
+                      :model-value="true"
+                      :color="clientInbounds.includes(item.value) ? 'primary' : undefined"
+                      :variant="clientInbounds.includes(item.value) ? 'tonal' : 'outlined'"
+                      :prepend-icon="clientInbounds.includes(item.value) ? 'mdi-check' : 'mdi-plus'"
+                      :aria-pressed="clientInbounds.includes(item.value)"
+                      @click="toggleInbound(item.value)"
+                    >
+                      {{ item.title }}
+                    </v-chip>
+                  </div>
+                </div>
+                <v-row v-else>
+                  <v-col>
+                    <v-select
+                      v-model="clientInbounds"
+                      :items="inboundTags"
+                      :label="$t('client.inboundTags')"
+                      clearable
+                      multiple
+                      chips
+                      hide-details
+                    >
+                      <template #append>
+                        <v-icon
+                          v-tooltip:top="$t('all')"
+                          :aria-label="$t('all')"
+                          icon="mdi-set-all"
+                          @click="setAllInbounds"
+                        />
+                      </template>
+                    </v-select>
+                  </v-col>
+                </v-row>
+              </template>
               <v-alert v-if="grantError" class="mt-4" type="error" variant="tonal">
                 {{ zh ? '授权信息加载失败，请重新打开用户编辑窗口。' : 'Could not load access. Reopen the client editor.' }}
               </v-alert>
@@ -498,6 +523,7 @@ export default {
       grantKeys: [] as string[],
       usageResetRequested: false,
       grants: [] as GrantRow[],
+      allNodes: [] as { ID: number; Name?: string; Enabled?: boolean; Spec?: { Name?: string; Enabled?: boolean } | null }[],
       selectedNodes: [] as number[],
       initialProtocols: { reality: false, hy2: false },
       grantError: false,
@@ -556,6 +582,25 @@ export default {
       }
       return this.zh ? '节点协议跟随入站标签，保存后自动同步'
         : 'Node protocols follow inbound tags and sync after saving.'
+    },
+    groupedInbounds() {
+      const storeInbounds = Data().inbounds ?? []
+      if (!this.allNodes.some(n => !n.Spec) || !this.inboundTags.length) return []
+      const nodeById = new Map(this.allNodes.map(n => [n.ID, n.Name || n.Spec?.Name || `#${n.ID}`]))
+      const groups = new Map<number, { key: number; name: string; items: { value: number; title: string }[] }>()
+      for (const item of this.inboundTags as { value: number; title: string }[]) {
+        const inb = storeInbounds.find(i => i.id === item.value)
+        const nodeId = inb?.node_id ?? 0
+        if (!groups.has(nodeId)) {
+          groups.set(nodeId, {
+            key: nodeId,
+            name: nodeId === 0 ? (this.zh ? '本机 / 默认' : 'Local / Default') : (nodeById.get(nodeId) ?? `#${nodeId}`),
+            items: [],
+          })
+        }
+        groups.get(nodeId)!.items.push(item)
+      }
+      return Array.from(groups.values()).sort((a, b) => a.key - b.key)
     },
     clientInbounds: {
       get() { return this.client.inbounds.length>0 ? [...this.client.inbounds].sort() : [] },
@@ -645,7 +690,9 @@ export default {
         this.subLinks = this.client.links?.filter(l => l.type === 'sub') ?? []
         this.catalog = result.obj.access ?? null
         this.grantKeys = [...(this.catalog?.Selected[id] ?? [])]
-        this.grants = grantsFor(result.obj.nodes, id)
+        this.allNodes = result.obj.nodes as { ID: number; Name?: string; Enabled?: boolean; Spec?: { Name?: string; Enabled?: boolean } | null }[]
+        const legacyNodes = result.obj.nodes.filter(n => !!n.Spec)
+        this.grants = grantsFor(legacyNodes, id)
         this.initialProtocols = this.remoteProtocols
         this.selectedNodes = this.grants.filter(r => r.reality || r.hy2).map(r => r.id)
         this.beforeEdit = this.formSnapshot()
@@ -686,6 +733,11 @@ export default {
       const success = await Data().save("clients", this.$props.id == 0 ? "new" : "edit", { ...this.client, resetUsage: this.usageResetRequested, ...(this.catalog ? { grantKeys: this.grantKeys, grantVersion: this.catalog.Version } : { remoteAccess }) })
       if (success) this.closeModal()
       this.loading = false
+    },
+    toggleInbound(inboundId: number) {
+      this.clientInbounds = this.clientInbounds.includes(inboundId)
+        ? this.clientInbounds.filter(i => i !== inboundId)
+        : [...this.clientInbounds, inboundId]
     },
     setDate(newDate:number){
       this.client.expiry = newDate

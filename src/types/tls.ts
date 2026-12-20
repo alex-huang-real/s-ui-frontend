@@ -3,6 +3,7 @@ import { Dial } from "./dial"
 export interface tls {
   id: number
   name: string
+  cert_source?: 'local' | 'managed' | ''
   server: iTls
   client: oTls
 }
